@@ -4,25 +4,25 @@
 
 ## 1. Thiết kế giao diện và điều hướng
 
-- [ ] Xây dựng cấu trúc giao diện tổng thể bằng Compose Multiplatform.
-- [ ] Thiết lập điều hướng giữa các màn hình.
-- [ ] Xây dựng màn hình danh sách ghi chú.
-- [ ] Xây dựng màn hình thêm và chỉnh sửa ghi chú.
+- [x] Xây dựng cấu trúc giao diện tổng thể bằng Compose Multiplatform.
+- [x] Thiết lập điều hướng giữa các màn hình.
+- [x] Xây dựng màn hình danh sách ghi chú.
+- [x] Xây dựng màn hình thêm và chỉnh sửa ghi chú.
 - [ ] Xây dựng màn hình quản lý thẻ.
 - [ ] Xây dựng màn hình cài đặt.
 - [ ] Xây dựng giao diện khóa ứng dụng.
-- [ ] Đảm bảo giao diện dễ sử dụng và thống nhất giữa các màn hình.
+- [x] Đảm bảo giao diện dễ sử dụng và thống nhất giữa các màn hình.
 
 ## 2. Quản lý ghi chú – Giao diện và xử lý chức năng
 
-- [ ] Xây dựng giao diện tạo ghi chú mới.
-- [ ] Cho phép nhập tiêu đề và nội dung ghi chú.
-- [ ] Xây dựng giao diện xem chi tiết ghi chú.
-- [ ] Xây dựng chức năng chỉnh sửa ghi chú.
+- [x] Xây dựng giao diện tạo ghi chú mới.
+- [x] Cho phép nhập tiêu đề và nội dung ghi chú.
+- [x] Xây dựng giao diện xem chi tiết ghi chú.
+- [x] Xây dựng chức năng chỉnh sửa ghi chú.
 - [ ] Xây dựng chức năng xóa ghi chú có bước xác nhận.
-- [ ] Hiển thị danh sách ghi chú đã lưu.
-- [ ] Sắp xếp ghi chú theo thời gian cập nhật mới nhất.
-- [ ] Kết nối các thao tác trên giao diện với Repository do thành viên phụ trách dữ liệu cung cấp.
+- [x] Hiển thị danh sách ghi chú đã lưu.
+- [x] Sắp xếp ghi chú theo thời gian cập nhật mới nhất.
+- [x] Kết nối các thao tác trên giao diện với cổng NoteRepository.
 
 ## 3. Hình ảnh đính kèm
 
