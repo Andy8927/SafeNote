@@ -1,0 +1,32 @@
+# SafeNote – Phân công công việc
+
+Thư mục này chứa danh sách công việc và trách nhiệm của từng thành viên trong quá trình phát triển ứng dụng SafeNote.
+
+## Thành viên
+
+| Thành viên | Trách nhiệm chính |
+|---|---|
+| Nguyễn Minh Thuận | Dữ liệu, lưu trữ, bảo mật và sao lưu |
+| Phạm Đình Thịnh | Giao diện, điều hướng và chức năng ghi chú |
+
+## Danh sách tài liệu
+
+- `01-nguyen-minh-thuan.md`: Công việc về dữ liệu, lưu trữ, bảo mật và sao lưu.
+- `02-pham-dinh-thinh.md`: Công việc về giao diện, điều hướng và quản lý ghi chú.
+- `03-integration-and-testing.md`: Công việc phối hợp, tích hợp và kiểm thử.
+
+## Nguyên tắc làm việc
+
+1. Mỗi thành viên chịu trách nhiệm chính cho các đầu việc được phân công.
+2. Trước khi triển khai chức năng liên quan đến nhau, hai thành viên cần thống nhất cấu trúc dữ liệu và cách giao tiếp giữa các thành phần.
+3. Không tự ý thay đổi các thành phần chung mà chưa trao đổi với thành viên còn lại.
+4. Mỗi thành viên làm việc trên branch riêng, không commit trực tiếp lên `main`.
+5. Sau khi hoàn thành, tạo Pull Request để kiểm tra và tích hợp vào nhánh `main`.
+6. Cập nhật trạng thái công việc trong tài liệu này hoặc tài liệu phân công tương ứng.
+
+## Trạng thái công việc
+
+- [ ] Chưa thực hiện
+- [ ] Đang thực hiện
+- [ ] Hoàn thành
+- [ ] Cần kiểm tra hoặc sửa lỗi
