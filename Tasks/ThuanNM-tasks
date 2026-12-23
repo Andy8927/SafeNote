@@ -1,0 +1,69 @@
+# Công việc – Nguyễn Minh Thuận
+
+**Trách nhiệm chính:** Dữ liệu, lưu trữ, bảo mật và sao lưu.
+
+## 1. Thiết kế và xây dựng cơ sở dữ liệu
+
+- [ ] Xác định cấu trúc Entity `Note`.
+  - `id`
+  - `title`
+  - `content`
+  - `imagePath`
+  - `createdAt`
+  - `updatedAt`
+- [ ] Xác định cấu trúc Entity `Tag`.
+  - `id`
+  - `name`
+  - `color`
+- [ ] Xây dựng Entity `NoteTag` để biểu diễn quan hệ nhiều-nhiều giữa ghi chú và thẻ.
+- [ ] Xây dựng DAO cho Note, Tag và NoteTag.
+- [ ] Thiết lập Room Database và các quan hệ dữ liệu cần thiết.
+- [ ] Xử lý các thao tác thêm, sửa, xóa và truy vấn dữ liệu.
+- [ ] Kiểm tra dữ liệu vẫn được giữ nguyên sau khi đóng và mở lại ứng dụng.
+
+## 2. Xử lý dữ liệu và Repository
+
+- [ ] Xây dựng Repository cho Note.
+- [ ] Xây dựng Repository cho Tag.
+- [ ] Cung cấp các hàm để giao diện có thể truy cập và cập nhật dữ liệu.
+- [ ] Xử lý lỗi khi đọc hoặc ghi dữ liệu.
+- [ ] Thống nhất API Repository với thành viên phụ trách giao diện.
+
+## 3. Phân loại ghi chú – Phần dữ liệu
+
+- [ ] Xử lý tạo, chỉnh sửa và xóa Tag.
+- [ ] Xử lý gắn một hoặc nhiều Tag vào một Note.
+- [ ] Xử lý gỡ Tag khỏi Note.
+- [ ] Xử lý truy vấn danh sách Note theo Tag.
+- [ ] Đảm bảo không phát sinh dữ liệu liên kết không hợp lệ khi xóa Note hoặc Tag.
+
+## 4. Bảo mật ứng dụng
+
+- [ ] Xây dựng cấu trúc lưu trữ thông tin bảo mật `AppSecurity`.
+- [ ] Xử lý tạo PIN và lưu PIN dưới dạng hash, không lưu PIN dạng văn bản thuần.
+- [ ] Sử dụng salt khi tạo hash PIN.
+- [ ] Xử lý kiểm tra PIN khi người dùng mở khóa ứng dụng.
+- [ ] Xử lý bật/tắt chức năng khóa ứng dụng.
+- [ ] Tích hợp xác thực sinh trắc học bằng Android `BiometricPrompt`.
+- [ ] Xử lý trường hợp thiết bị không hỗ trợ hoặc người dùng không thiết lập sinh trắc học.
+
+## 5. Sao lưu và khôi phục dữ liệu
+
+- [ ] Xây dựng cấu trúc JSON sao lưu gồm `version`, `notes` và `tags`.
+- [ ] Xuất thông tin ghi chú và thẻ thành JSON.
+- [ ] Xử lý hình ảnh đính kèm khi sao lưu, sử dụng Base64 theo thiết kế đã thống nhất.
+- [ ] Đọc và kiểm tra tính hợp lệ của tệp JSON.
+- [ ] Khôi phục ghi chú, thẻ và quan hệ NoteTag.
+- [ ] Khôi phục hình ảnh đính kèm.
+- [ ] Xử lý trường hợp tệp sao lưu không hợp lệ hoặc bị lỗi.
+- [ ] Kiểm tra dữ liệu sau khi khôi phục.
+
+## Kết quả bàn giao
+
+- Room Database và các thành phần xử lý dữ liệu.
+- Repository cho Note và Tag.
+- Chức năng lưu trữ và phân loại dữ liệu.
+- Chức năng khóa ứng dụng bằng PIN và sinh trắc học trên Android.
+- Chức năng sao lưu và khôi phục JSON.
+
+**Lưu ý:** Room và `BiometricPrompt` cần được triển khai phù hợp với nền tảng Android. Các phần dùng chung cần thống nhất với thành viên phụ trách giao diện để tránh phụ thuộc trực tiếp vào API Android trong mã nguồn dùng chung.
