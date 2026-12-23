@@ -1,0 +1,73 @@
+# Công việc – Phạm Đình Thịnh
+
+**Trách nhiệm chính:** Giao diện, điều hướng và chức năng quản lý ghi chú.
+
+## 1. Thiết kế giao diện và điều hướng
+
+- [ ] Xây dựng cấu trúc giao diện tổng thể bằng Compose Multiplatform.
+- [ ] Thiết lập điều hướng giữa các màn hình.
+- [ ] Xây dựng màn hình danh sách ghi chú.
+- [ ] Xây dựng màn hình thêm và chỉnh sửa ghi chú.
+- [ ] Xây dựng màn hình quản lý thẻ.
+- [ ] Xây dựng màn hình cài đặt.
+- [ ] Xây dựng giao diện khóa ứng dụng.
+- [ ] Đảm bảo giao diện dễ sử dụng và thống nhất giữa các màn hình.
+
+## 2. Quản lý ghi chú – Giao diện và xử lý chức năng
+
+- [ ] Xây dựng giao diện tạo ghi chú mới.
+- [ ] Cho phép nhập tiêu đề và nội dung ghi chú.
+- [ ] Xây dựng giao diện xem chi tiết ghi chú.
+- [ ] Xây dựng chức năng chỉnh sửa ghi chú.
+- [ ] Xây dựng chức năng xóa ghi chú có bước xác nhận.
+- [ ] Hiển thị danh sách ghi chú đã lưu.
+- [ ] Sắp xếp ghi chú theo thời gian cập nhật mới nhất.
+- [ ] Kết nối các thao tác trên giao diện với Repository do thành viên phụ trách dữ liệu cung cấp.
+
+## 3. Hình ảnh đính kèm
+
+- [ ] Xây dựng giao diện chọn hình ảnh từ thiết bị.
+- [ ] Hiển thị hình ảnh trong màn hình tạo và chỉnh sửa ghi chú.
+- [ ] Cho phép thay đổi hoặc xóa hình ảnh đính kèm.
+- [ ] Hiển thị hình ảnh trong nội dung ghi chú.
+- [ ] Phối hợp với thành viên phụ trách dữ liệu để thống nhất cách lưu và truy xuất đường dẫn hình ảnh.
+
+## 4. Phân loại ghi chú – Phần giao diện
+
+- [ ] Xây dựng màn hình quản lý thẻ.
+- [ ] Xây dựng giao diện tạo thẻ mới.
+- [ ] Xây dựng giao diện chỉnh sửa tên và màu sắc thẻ.
+- [ ] Xây dựng chức năng xóa thẻ.
+- [ ] Cho phép gắn một hoặc nhiều thẻ vào ghi chú.
+- [ ] Hiển thị thẻ đã gắn trên ghi chú.
+- [ ] Xây dựng chức năng lọc danh sách ghi chú theo thẻ.
+
+## 5. Tìm kiếm ghi chú
+
+- [ ] Xây dựng thanh tìm kiếm trên màn hình danh sách ghi chú.
+- [ ] Tìm kiếm theo tiêu đề.
+- [ ] Tìm kiếm theo nội dung.
+- [ ] Hỗ trợ tìm kiếm theo thẻ.
+- [ ] Hiển thị kết quả tìm kiếm.
+- [ ] Xử lý trường hợp không tìm thấy ghi chú phù hợp.
+
+## 6. Màn hình cài đặt và khóa ứng dụng
+
+- [ ] Xây dựng giao diện cài đặt.
+- [ ] Xây dựng giao diện bật/tắt khóa ứng dụng.
+- [ ] Xây dựng giao diện thiết lập và thay đổi PIN.
+- [ ] Xây dựng giao diện xác thực khi mở ứng dụng.
+- [ ] Kết nối giao diện với chức năng PIN và sinh trắc học do thành viên phụ trách dữ liệu/bảo mật triển khai.
+- [ ] Xây dựng giao diện truy cập chức năng sao lưu và khôi phục.
+
+## Kết quả bàn giao
+
+- Giao diện các màn hình chính của SafeNote.
+- Điều hướng giữa các màn hình.
+- Chức năng tạo, xem, sửa và xóa ghi chú.
+- Giao diện đính kèm hình ảnh.
+- Giao diện quản lý và lọc theo thẻ.
+- Chức năng tìm kiếm ghi chú.
+- Giao diện cài đặt, khóa ứng dụng và sao lưu/khôi phục.
+
+**Lưu ý:** Các thao tác lưu trữ và truy vấn dữ liệu cần sử dụng Repository đã thống nhất, không tự xây dựng một hệ thống lưu trữ riêng trong phần giao diện.
