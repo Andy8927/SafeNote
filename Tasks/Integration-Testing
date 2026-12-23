@@ -1,0 +1,58 @@
+# Công việc phối hợp – Tích hợp và kiểm thử
+
+Tài liệu này liệt kê những công việc cần có sự phối hợp của cả Nguyễn Minh Thuận và Phạm Đình Thịnh.
+
+## 1. Thống nhất thiết kế trước khi triển khai
+
+- [ ] Thống nhất cấu trúc dữ liệu Note, Tag và NoteTag.
+- [ ] Thống nhất cách Repository cung cấp dữ liệu cho giao diện.
+- [ ] Thống nhất cách xử lý hình ảnh đính kèm.
+- [ ] Thống nhất cấu trúc JSON dùng cho sao lưu và khôi phục.
+- [ ] Thống nhất luồng xác thực PIN và sinh trắc học.
+- [ ] Thống nhất cách phân chia mã nguồn dùng chung và mã nguồn Android riêng.
+
+## 2. Tích hợp chức năng
+
+- [ ] Tích hợp giao diện danh sách ghi chú với database.
+- [ ] Tích hợp chức năng thêm, sửa và xóa ghi chú.
+- [ ] Tích hợp quản lý thẻ với chức năng lọc và tìm kiếm.
+- [ ] Tích hợp hình ảnh đính kèm với lưu trữ cục bộ.
+- [ ] Tích hợp giao diện khóa ứng dụng với PIN và BiometricPrompt.
+- [ ] Tích hợp giao diện cài đặt với sao lưu và khôi phục JSON.
+
+## 3. Kiểm thử
+
+- [ ] Kiểm thử tạo, xem, sửa và xóa ghi chú.
+- [ ] Kiểm thử dữ liệu sau khi đóng và mở lại ứng dụng.
+- [ ] Kiểm thử tạo, sửa, xóa và gắn thẻ.
+- [ ] Kiểm thử tìm kiếm và lọc ghi chú.
+- [ ] Kiểm thử hình ảnh đính kèm.
+- [ ] Kiểm thử khóa ứng dụng bằng PIN.
+- [ ] Kiểm thử xác thực sinh trắc học trên thiết bị Android tương thích.
+- [ ] Kiểm thử sao lưu và khôi phục JSON.
+- [ ] Kiểm thử tệp sao lưu không hợp lệ.
+- [ ] Kiểm tra các luồng điều hướng chính.
+- [ ] Kiểm tra Web và Android sau khi tích hợp.
+
+## 4. Hoàn thiện sản phẩm
+
+- [ ] Sửa lỗi phát hiện trong quá trình kiểm thử.
+- [ ] Kiểm tra lại các chức năng MVP.
+- [ ] Chuẩn bị bản APK để trình diễn.
+- [ ] Hoàn thiện tài liệu và báo cáo đồ án.
+- [ ] Chuẩn bị kịch bản trình bày sản phẩm.
+
+## Tiêu chí hoàn thành
+
+SafeNote cần đáp ứng các chức năng MVP trong đề cương:
+
+1. Tạo ghi chú.
+2. Xem danh sách ghi chú.
+3. Sửa ghi chú.
+4. Xóa ghi chú.
+5. Phân loại ghi chú.
+6. Tìm kiếm ghi chú.
+7. Khóa ứng dụng.
+8. Lưu dữ liệu.
+9. Sao lưu dữ liệu.
+10. Khôi phục dữ liệu.
