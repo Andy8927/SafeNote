@@ -1,9 +1,63 @@
 package com.safenote.app
 
 import android.os.Build
+import android.net.Uri
+import android.widget.ImageView
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.launch
+import java.io.File
 
 class AndroidPlatform : Platform {
     override val name: String = "Android ${Build.VERSION.SDK_INT}"
 }
 
 actual fun getPlatform(): Platform = AndroidPlatform()
+
+actual val supportsImageAttachments: Boolean = true
+
+@Composable
+actual fun ImagePickerButton(onImageSelected: (String) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val picker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent(),
+        onResult = { uri ->
+            if (uri != null) {
+                scope.launch {
+                    runCatching { AndroidImageStore(context).importImage(uri.toString()) }
+                        .onSuccess(onImageSelected)
+                }
+            }
+        },
+    )
+
+    Button(onClick = { picker.launch("image/*") }) {
+        Text("Chọn ảnh")
+    }
+}
+
+@Composable
+actual fun ImagePreview(source: String, modifier: Modifier) {
+    val uri = remember(source) {
+        if (source.startsWith("/")) Uri.fromFile(File(source)) else Uri.parse(source)
+    }
+    AndroidView(
+        modifier = modifier.fillMaxWidth().height(180.dp),
+        factory = { context ->
+            ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        },
+        update = { imageView -> imageView.setImageURI(uri) },
+    )
+}

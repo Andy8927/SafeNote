@@ -26,11 +26,11 @@
 
 ## 3. Hình ảnh đính kèm
 
-- [ ] Xây dựng giao diện chọn hình ảnh từ thiết bị.
-- [ ] Hiển thị hình ảnh trong màn hình tạo và chỉnh sửa ghi chú.
-- [ ] Cho phép thay đổi hoặc xóa hình ảnh đính kèm.
-- [ ] Hiển thị hình ảnh trong nội dung ghi chú.
-- [ ] Phối hợp với thành viên phụ trách dữ liệu để thống nhất cách lưu và truy xuất đường dẫn hình ảnh.
+- [x] Xây dựng giao diện chọn hình ảnh từ thiết bị.
+- [x] Hiển thị hình ảnh trong màn hình tạo và chỉnh sửa ghi chú.
+- [x] Cho phép thay đổi hoặc xóa hình ảnh đính kèm.
+- [x] Hiển thị hình ảnh trong nội dung ghi chú.
+- [x] Phối hợp qua `imagePath` và `ImageStore`: ảnh được lưu trong `filesDir/images` trên Android.
 
 ## 4. Phân loại ghi chú – Phần giao diện
 

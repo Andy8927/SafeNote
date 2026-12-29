@@ -1,8 +1,10 @@
 package com.safenote.app
 
 data class Note(
-    val id: Long,
+    val id: Long = 0,
     val title: String,
     val content: String,
-    val updatedAt: Long,
+    val imagePath: String? = null,
+    val createdAt: Long = 0,
+    val updatedAt: Long = 0,
 )

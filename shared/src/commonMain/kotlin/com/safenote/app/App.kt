@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -59,11 +60,11 @@ fun App() {
                 is AppScreen.Editor -> NoteEditorScreen(
                     note = currentScreen.noteId?.let(repository::getById),
                     onBack = { screen = AppScreen.Notes },
-                    onSave = { title, content ->
+                    onSave = { title, content, imagePath ->
                         if (currentScreen.noteId == null) {
-                            repository.create(title, content)
+                            repository.create(title, content, imagePath)
                         } else {
-                            repository.update(currentScreen.noteId, title, content)
+                            repository.update(currentScreen.noteId, title, content, imagePath)
                         }
                         notes = repository.getAll()
                         screen = AppScreen.Notes
@@ -168,6 +169,10 @@ private fun NoteCard(note: Note, onClick: () -> Unit) {
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (supportsImageAttachments && note.imagePath != null) {
+                Spacer(Modifier.height(10.dp))
+                ImagePreview(note.imagePath, Modifier.fillMaxWidth())
+            }
             Spacer(Modifier.height(10.dp))
             Text(
                 "Đã cập nhật",
@@ -201,9 +206,14 @@ private fun EmptyNotesState(query: String, onCreateNote: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun NoteEditorScreen(note: Note?, onBack: () -> Unit, onSave: (String, String) -> Unit) {
+private fun NoteEditorScreen(
+    note: Note?,
+    onBack: () -> Unit,
+    onSave: (String, String, String?) -> Unit,
+) {
     var title by remember(note?.id) { mutableStateOf(note?.title.orEmpty()) }
     var content by remember(note?.id) { mutableStateOf(note?.content.orEmpty()) }
+    var imagePath by remember(note?.id) { mutableStateOf(note?.imagePath) }
 
     Scaffold(
         modifier = Modifier.safeContentPadding(),
@@ -213,8 +223,8 @@ private fun NoteEditorScreen(note: Note?, onBack: () -> Unit, onSave: (String, S
                 navigationIcon = { TextButton(onClick = onBack) { Text("Quay lại") } },
                 actions = {
                     TextButton(
-                        onClick = { onSave(title.trim(), content.trim()) },
-                        enabled = title.isNotBlank() || content.isNotBlank(),
+                        onClick = { onSave(title.trim(), content.trim(), imagePath) },
+                        enabled = title.isNotBlank() || content.isNotBlank() || imagePath != null,
                     ) { Text("Lưu") }
                 },
             )
@@ -232,6 +242,15 @@ private fun NoteEditorScreen(note: Note?, onBack: () -> Unit, onSave: (String, S
                 label = { Text("Tiêu đề") },
                 placeholder = { Text("Ví dụ: Việc cần làm hôm nay") },
             )
+            if (supportsImageAttachments) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ImagePickerButton(onImageSelected = { imagePath = it })
+                    if (imagePath != null) {
+                        TextButton(onClick = { imagePath = null }) { Text("Xóa ảnh") }
+                    }
+                }
+                imagePath?.let { ImagePreview(it, Modifier.fillMaxWidth()) }
+            }
             OutlinedTextField(
                 value = content,
                 onValueChange = { content = it },
