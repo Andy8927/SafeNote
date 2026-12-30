@@ -3,6 +3,7 @@ package com.safenote.app
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import kotlin.js.Date
 import web.navigator.navigator
 
 class JsPlatform: Platform {
@@ -15,6 +16,8 @@ class JsPlatform: Platform {
 }
 
 actual fun getPlatform(): Platform = JsPlatform()
+
+actual fun nowMillis(): Long = Date().getTime().toLong()
 
 actual val supportsImageAttachments: Boolean = false
 

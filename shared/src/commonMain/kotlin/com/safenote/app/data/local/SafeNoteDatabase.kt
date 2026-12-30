@@ -27,7 +27,7 @@ abstract class SafeNoteDatabase : RoomDatabase() {
     abstract fun noteTagDao(): NoteTagDao
 }
 
-@Suppress("NO_ACTUAL_FOR_EXPECT")
+@Suppress("KotlinNoActualForExpect", "EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING")
 expect object SafeNoteDatabaseConstructor :
     RoomDatabaseConstructor<SafeNoteDatabase> {
     override fun initialize(): SafeNoteDatabase

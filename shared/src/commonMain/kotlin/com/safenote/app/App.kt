@@ -26,9 +26,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 
 private sealed interface AppScreen {
     data object Notes : AppScreen
@@ -44,11 +47,11 @@ private sealed interface AppScreen {
 
 @Composable
 @Preview
-fun App() {
+fun App(repository: NoteRepository) {
     MaterialTheme {
-        val repository = remember { InMemoryNoteRepository() }
-        var notes by remember { mutableStateOf(repository.getAll()) }
+        val notes by repository.observeAll().collectAsState(emptyList())
         var screen by remember { mutableStateOf<AppScreen>(AppScreen.Notes) }
+        val scope = rememberCoroutineScope()
 
         Surface(modifier = Modifier.fillMaxSize()) {
             when (val currentScreen = screen) {
@@ -58,16 +61,17 @@ fun App() {
                     onOpenNote = { screen = AppScreen.Editor(it) },
                 )
                 is AppScreen.Editor -> NoteEditorScreen(
-                    note = currentScreen.noteId?.let(repository::getById),
+                    note = currentScreen.noteId?.let { id -> notes.firstOrNull { it.id == id } },
                     onBack = { screen = AppScreen.Notes },
                     onSave = { title, content, imagePath ->
-                        if (currentScreen.noteId == null) {
-                            repository.create(title, content, imagePath)
-                        } else {
-                            repository.update(currentScreen.noteId, title, content, imagePath)
+                        scope.launch {
+                            if (currentScreen.noteId == null) {
+                                repository.create(title, content, imagePath)
+                            } else {
+                                repository.update(currentScreen.noteId, title, content, imagePath)
+                            }
+                            screen = AppScreen.Notes
                         }
-                        notes = repository.getAll()
-                        screen = AppScreen.Notes
                     },
                 )
             }
