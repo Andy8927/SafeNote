@@ -7,58 +7,120 @@ import kotlinx.coroutines.flow.asStateFlow
 interface NoteRepository {
     fun observeAll(): Flow<List<Note>>
     suspend fun getById(id: Long): Note?
-    suspend fun create(title: String, content: String, imagePath: String? = null): Note
-    suspend fun update(id: Long, title: String, content: String, imagePath: String? = null): Note?
+    suspend fun create(title: String, content: String, imagePath: String? = null, tags: List<Tag> = emptyList()): Note
+    suspend fun update(
+        id: Long,
+        title: String,
+        content: String,
+        imagePath: String? = null,
+        tags: List<Tag> = emptyList(),
+    ): Note?
 }
 
-/** Platform storage contract; Android will copy and resize the selected image here. */
+interface TagRepository {
+    fun observeTags(): Flow<List<Tag>>
+    suspend fun createTag(name: String, color: String): Tag
+    suspend fun updateTag(id: Long, name: String, color: String): Tag?
+    suspend fun deleteTag(id: Long)
+}
+
+interface SafeNoteRepository : NoteRepository, TagRepository
+
 interface ImageStore {
     suspend fun importImage(sourceUri: String): String
     suspend fun read(path: String): ByteArray
     suspend fun delete(path: String)
 }
 
-/** Temporary adapter for the first UI slice; Room can implement NoteRepository later. */
-class InMemoryNoteRepository : NoteRepository {
+/** Temporary repository used by previews and unit tests. */
+class InMemoryNoteRepository : SafeNoteRepository {
     private val notes = mutableListOf<Note>()
+    private val tags = mutableListOf<Tag>()
     private val notesState = MutableStateFlow<List<Note>>(emptyList())
-    private var nextId = 1L
+    private val tagsState = MutableStateFlow<List<Tag>>(emptyList())
+    private var nextNoteId = 1L
+    private var nextTagId = 1L
 
     override fun observeAll(): Flow<List<Note>> = notesState.asStateFlow()
+    override fun observeTags(): Flow<List<Tag>> = tagsState.asStateFlow()
 
     override suspend fun getById(id: Long): Note? = notes.firstOrNull { it.id == id }
 
-    override suspend fun create(title: String, content: String, imagePath: String?): Note {
-        val note = Note(
-            id = nextId,
-            title = title,
-            content = content,
-            imagePath = imagePath,
-            createdAt = nextId,
-            updatedAt = nextId++,
-        )
+    override suspend fun create(
+        title: String,
+        content: String,
+        imagePath: String?,
+        tags: List<Tag>,
+    ): Note {
+        val now = nowMillis()
+        val note = Note(nextNoteId++, title, content, imagePath, now, now, tags)
         notes += note
-        publish()
+        publishNotes()
         return note
     }
 
-    override suspend fun update(id: Long, title: String, content: String, imagePath: String?): Note? {
+    override suspend fun update(
+        id: Long,
+        title: String,
+        content: String,
+        imagePath: String?,
+        tags: List<Tag>,
+    ): Note? {
         val index = notes.indexOfFirst { it.id == id }
         if (index == -1) return null
-        return Note(
-            id = id,
+        val updated = notes[index].copy(
             title = title,
             content = content,
             imagePath = imagePath,
-            createdAt = notes[index].createdAt,
-            updatedAt = nextId++,
-        ).also {
-            notes[index] = it
-            publish()
-        }
+            tags = tags,
+            updatedAt = nowMillis(),
+        )
+        notes[index] = updated
+        publishNotes()
+        return updated
     }
 
-    private fun publish() {
+    override suspend fun createTag(name: String, color: String): Tag {
+        val trimmed = name.trim()
+        val existing = tags.firstOrNull { it.name.equals(trimmed, ignoreCase = true) }
+        if (existing != null) return existing
+        val tag = Tag(nextTagId++, trimmed, color)
+        tags += tag
+        publishTags()
+        return tag
+    }
+
+    override suspend fun updateTag(id: Long, name: String, color: String): Tag? {
+        val index = tags.indexOfFirst { it.id == id }
+        if (index == -1) return null
+        val trimmed = name.trim()
+        if (tags.any { it.id != id && it.name.equals(trimmed, ignoreCase = true) }) return null
+        val updated = Tag(id, trimmed, color)
+        tags[index] = updated
+        for (i in notes.indices) {
+            val note = notes[i]
+            notes[i] = note.copy(tags = note.tags.map { if (it.id == id) updated else it })
+        }
+        publishTags()
+        publishNotes()
+        return updated
+    }
+
+    override suspend fun deleteTag(id: Long) {
+        tags.removeAll { it.id == id }
+        for (i in notes.indices) {
+            val note = notes[i]
+            notes[i] = note.copy(tags = note.tags.filterNot { it.id == id })
+        }
+        publishTags()
+        publishNotes()
+    }
+
+    private fun publishNotes() {
         notesState.value = notes.sortedByDescending { it.updatedAt }
+    }
+
+    private fun publishTags() {
+        tagsState.value = tags.sortedBy { it.name.lowercase() }
     }
 }

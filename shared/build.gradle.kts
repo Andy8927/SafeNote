@@ -78,6 +78,7 @@ kotlin {
             implementation(libs.androidx.sqlite.web)
         }
         wasmJsMain.dependencies {
+            implementation(libs.wrappers.browser)
             implementation(libs.androidx.sqlite.web)
         }
         getByName("androidDeviceTest").dependencies {

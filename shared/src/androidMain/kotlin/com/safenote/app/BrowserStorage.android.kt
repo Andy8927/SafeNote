@@ -4,3 +4,7 @@ package com.safenote.app
 actual fun loadBrowserNotes(): List<Note> = emptyList()
 
 actual fun persistBrowserNotes(notes: List<Note>) = Unit
+
+actual fun loadBrowserTags(): List<Tag> = emptyList()
+
+actual fun persistBrowserTags(tags: List<Tag>) = Unit

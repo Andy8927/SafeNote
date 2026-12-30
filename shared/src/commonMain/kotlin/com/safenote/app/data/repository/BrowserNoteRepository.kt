@@ -1,25 +1,36 @@
 package com.safenote.app.data.repository
 
 import com.safenote.app.Note
-import com.safenote.app.NoteRepository
+import com.safenote.app.SafeNoteRepository
+import com.safenote.app.Tag
 import com.safenote.app.loadBrowserNotes
+import com.safenote.app.loadBrowserTags
 import com.safenote.app.nowMillis
 import com.safenote.app.persistBrowserNotes
+import com.safenote.app.persistBrowserTags
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-class BrowserNoteRepository : NoteRepository {
+class BrowserNoteRepository : SafeNoteRepository {
     private val notes = MutableStateFlow(loadBrowserNotes())
+    private val tags = MutableStateFlow(loadBrowserTags())
     private var nextId = (notes.value.maxOfOrNull { it.id } ?: 0) + 1
+    private var nextTagId = (tags.value.maxOfOrNull { it.id } ?: 0) + 1
 
     override fun observeAll(): Flow<List<Note>> = notes.asStateFlow()
+    override fun observeTags(): Flow<List<Tag>> = tags.asStateFlow()
 
     override suspend fun getById(id: Long): Note? = notes.value.firstOrNull { it.id == id }
 
-    override suspend fun create(title: String, content: String, imagePath: String?): Note {
+    override suspend fun create(
+        title: String,
+        content: String,
+        imagePath: String?,
+        tags: List<Tag>,
+    ): Note {
         val now = nowMillis()
-        val note = Note(nextId++, title, content, imagePath, now, now)
+        val note = Note(nextId++, title, content, imagePath, now, now, tags)
         publish(notes.value + note)
         return note
     }
@@ -29,12 +40,14 @@ class BrowserNoteRepository : NoteRepository {
         title: String,
         content: String,
         imagePath: String?,
+        tags: List<Tag>,
     ): Note? {
         val old = notes.value.firstOrNull { it.id == id } ?: return null
         val updated = old.copy(
             title = title,
             content = content,
             imagePath = imagePath,
+            tags = tags,
             updatedAt = nowMillis(),
         )
         publish(notes.value.map { if (it.id == id) updated else it })
@@ -45,5 +58,37 @@ class BrowserNoteRepository : NoteRepository {
         val sorted = updated.sortedByDescending { it.updatedAt }
         notes.value = sorted
         persistBrowserNotes(sorted)
+    }
+
+    override suspend fun createTag(name: String, color: String): Tag {
+        val trimmed = name.trim()
+        val existing = tags.value.firstOrNull { it.name.equals(trimmed, ignoreCase = true) }
+        if (existing != null) return existing
+        val tag = Tag(nextTagId++, trimmed, color)
+        publishTags(tags.value + tag)
+        return tag
+    }
+
+    override suspend fun updateTag(id: Long, name: String, color: String): Tag? {
+        val old = tags.value.firstOrNull { it.id == id } ?: return null
+        val trimmed = name.trim()
+        if (tags.value.any { it.id != id && it.name.equals(trimmed, ignoreCase = true) }) return null
+        val updated = old.copy(name = trimmed, color = color)
+        publishTags(tags.value.map { if (it.id == id) updated else it })
+        publish(notes.value.map { note ->
+            note.copy(tags = note.tags.map { if (it.id == id) updated else it })
+        })
+        return updated
+    }
+
+    override suspend fun deleteTag(id: Long) {
+        publishTags(tags.value.filterNot { it.id == id })
+        publish(notes.value.map { it.copy(tags = it.tags.filterNot { tag -> tag.id == id }) })
+    }
+
+    private fun publishTags(updated: List<Tag>) {
+        val sorted = updated.sortedBy { it.name.lowercase() }
+        tags.value = sorted
+        persistBrowserTags(sorted)
     }
 }

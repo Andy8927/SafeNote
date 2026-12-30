@@ -7,4 +7,5 @@ data class Note(
     val imagePath: String? = null,
     val createdAt: Long = 0,
     val updatedAt: Long = 0,
+    val tags: List<Tag> = emptyList(),
 )

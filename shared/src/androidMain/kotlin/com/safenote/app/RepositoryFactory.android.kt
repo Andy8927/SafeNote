@@ -6,7 +6,7 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import com.safenote.app.data.local.SafeNoteDatabase
 import com.safenote.app.data.repository.RoomNoteRepository
 
-actual fun createNoteRepository(platformContext: Any?): NoteRepository {
+actual fun createNoteRepository(platformContext: Any?): SafeNoteRepository {
     val context = requireNotNull(platformContext as? Context) {
         "Android Context is required to create the Room database"
     }.applicationContext
