@@ -2,6 +2,7 @@ package com.safenote.app
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -65,6 +66,10 @@ fun App(
         val tags by repository.observeTags().collectAsState(emptyList())
         var screen by remember { mutableStateOf<AppScreen>(AppScreen.Notes) }
         val scope = rememberCoroutineScope()
+
+        BackHandler(enabled = screen != AppScreen.Notes) {
+            screen = AppScreen.Notes
+        }
 
         Surface(modifier = Modifier.fillMaxSize()) {
             when (val currentScreen = screen) {
@@ -445,9 +450,12 @@ private fun SettingsScreen(
     var lockEnabled by remember(lockState.lockEnabled) {
         mutableStateOf(lockState.lockEnabled)
     }
-    var biometricEnabled by remember { mutableStateOf(false) }
+    var biometricEnabled by remember(lockState.biometricEnabled) {
+        mutableStateOf(lockState.biometricEnabled)
+    }
     var showCreatePinDialog by remember { mutableStateOf(false) }
     var showDisablePinDialog by remember { mutableStateOf(false) }
+    var showBiometricPinDialog by remember { mutableStateOf(false) }
     var pin by remember { mutableStateOf("") }
     var confirmPin by remember { mutableStateOf("") }
     var currentPin by remember { mutableStateOf("") }
@@ -490,7 +498,7 @@ private fun SettingsScreen(
             item {
                 SettingsSwitchItem(
                     title = "Khóa ứng dụng",
-                    description = "Yêu cầu PIN hoặc sinh trắc học khi mở app",
+                    description = "Yêu cầu PIN hoặc vân tay khi mở app",
                     checked = lockEnabled,
                     onCheckedChange = { checked ->
                         if (checked) {
@@ -512,12 +520,22 @@ private fun SettingsScreen(
 
             item {
                 SettingsSwitchItem(
-                    title = "Sinh trắc học",
-                    description = "Dùng vân tay hoặc khuôn mặt để mở app",
+                    title = "Mở bằng vân tay",
+                    description = "Dùng dấu vân tay đã đăng ký trên thiết bị",
                     checked = biometricEnabled,
                     onCheckedChange = { checked ->
-                        // Chỉ cho phép khi đã có PIN
-                        biometricEnabled = checked
+                        if (checked) {
+                            if (!lockState.hasPin) {
+                                pinError = "Hãy tạo PIN trước"
+                            } else {
+                                showBiometricPinDialog = true
+                            }
+                        } else {
+                            scope.launch {
+                                appLockService.setBiometricEnabled(false, "")
+                                biometricEnabled = false
+                            }
+                        }
                     },
                 )
             }
@@ -712,6 +730,83 @@ private fun SettingsScreen(
                             pinError = null
                         },
                     ) {
+                        Text("Hủy")
+                    }
+                },
+            )
+        }
+
+        if (showBiometricPinDialog) {
+            AlertDialog(
+                onDismissRequest = {
+                    showBiometricPinDialog = false
+                    currentPin = ""
+                    pinError = null
+                },
+                title = { Text("Bật mở bằng vân tay") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        OutlinedTextField(
+                            value = currentPin,
+                            onValueChange = {
+                                currentPin = it.take(6).filter(Char::isDigit)
+                                pinError = null
+                            },
+                            label = { Text("Nhập PIN hiện tại") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.NumberPassword,
+                            ),
+                            singleLine = true,
+                        )
+
+                        pinError?.let {
+                            Text(
+                                it,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = currentPin.length == 6,
+                        onClick = {
+                            scope.launch {
+                                when (
+                                    appLockService.setBiometricEnabled(
+                                        true,
+                                        currentPin,
+                                    )
+                                ) {
+                                    PinResult.Ok -> {
+                                        biometricEnabled = true
+                                        showBiometricPinDialog = false
+                                        currentPin = ""
+                                        pinError = null
+                                    }
+                                    is PinResult.Wrong -> {
+                                        pinError = "PIN sai"
+                                    }
+                                    is PinResult.LockedOut -> {
+                                        pinError = "Nhập PIN bị khóa tạm thời"
+                                    }
+                                    PinResult.Error -> {
+                                        pinError = "PIN không hợp lệ"
+                                    }
+                                }
+                            }
+                        },
+                    ) {
+                        Text("Xác nhận")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        showBiometricPinDialog = false
+                        currentPin = ""
+                        pinError = null
+                    }) {
                         Text("Hủy")
                     }
                 },
@@ -929,11 +1024,13 @@ private fun SettingsActionItem(
 fun PinLockScreen(
     appLockService: AppLockService,
     onUnlocked: () -> Unit,
+    onBiometricUnlock: () -> Unit,
 ) {
     var pin by remember { mutableStateOf("") }
     var message by remember {
         mutableStateOf("Nhập PIN để mở SafeNote")
     }
+    val lockState = appLockService.getState()
     val scope = rememberCoroutineScope()
 
     Surface(
@@ -977,6 +1074,12 @@ fun PinLockScreen(
             )
 
             Spacer(Modifier.height(16.dp))
+
+            if (lockState.biometricEnabled) {
+                TextButton(onClick = onBiometricUnlock) {
+                    Text("Mở bằng vân tay")
+                }
+            }
 
             Button(
                 enabled = pin.length == 6,
