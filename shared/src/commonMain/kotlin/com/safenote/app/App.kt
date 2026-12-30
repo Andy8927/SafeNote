@@ -45,6 +45,7 @@ private sealed interface AppScreen {
     data object Notes : AppScreen
     data class Editor(val noteId: Long?) : AppScreen
     data object Tags : AppScreen
+    data object Settings: AppScreen
 }
 
 @Composable
@@ -63,6 +64,7 @@ fun App(repository: SafeNoteRepository) {
                     onCreateNote = { screen = AppScreen.Editor(null) },
                     onOpenNote = { screen = AppScreen.Editor(it) },
                     onOpenTags = { screen = AppScreen.Tags },
+                    onOpenSettings = { screen = AppScreen.Settings }
                 )
                 AppScreen.Tags -> TagManagementScreen(
                     tags = tags,
@@ -90,6 +92,9 @@ fun App(repository: SafeNoteRepository) {
                         }
                     },
                 )
+                AppScreen.Settings -> SettingsScreen(
+                    onBack = { screen = AppScreen.Notes }
+                )
             }
         }
     }
@@ -102,6 +107,7 @@ private fun NotesListScreen(
     onCreateNote: () -> Unit,
     onOpenNote: (Long) -> Unit,
     onOpenTags: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
     val visibleNotes = notes.filter { note ->
@@ -121,7 +127,10 @@ private fun NotesListScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 },
-                actions = { TextButton(onClick = onOpenTags) { Text("Quản lý thẻ") } },
+                actions = {
+                    TextButton(onClick = onOpenTags) { Text("Quản lý thẻ") }
+                    TextButton(onClick = onOpenSettings) { Text("Cài đặt") }
+                },
             )
         },
         floatingActionButton = {
@@ -331,5 +340,175 @@ private fun TagManagementScreen(
             },
             dismissButton = { TextButton(onClick = { showEditor = false }) { Text("Hủy") } },
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SettingsScreen(
+    onBack: () -> Unit,
+) {
+    var lockEnabled by remember { mutableStateOf(false) }
+    var biometricEnabled by remember { mutableStateOf(false) }
+
+    Scaffold(
+        modifier = Modifier.safeContentPadding(),
+        topBar = {
+            TopAppBar(
+                title = { Text("Cài đặt") },
+                navigationIcon = {
+                    TextButton(onClick = onBack) {
+                        Text("Quay lại")
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item {
+                Text(
+                    "Bảo mật",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+
+            item {
+                SettingsSwitchItem(
+                    title = "Khóa ứng dụng",
+                    description = "Yêu cầu PIN hoặc sinh trắc học khi mở app",
+                    checked = lockEnabled,
+                    onCheckedChange = { checked ->
+                        if (checked) {
+                            // Mở dialog đặt PIN lần đầu
+                        } else {
+                            // Yêu cầu nhập PIN hiện tại rồi tắt khóa
+                        }
+                        lockEnabled = checked
+                    },
+                )
+            }
+
+            item {
+                SettingsSwitchItem(
+                    title = "Sinh trắc học",
+                    description = "Dùng vân tay hoặc khuôn mặt để mở app",
+                    checked = biometricEnabled,
+                    onCheckedChange = { checked ->
+                        // Chỉ cho phép khi đã có PIN
+                        biometricEnabled = checked
+                    },
+                )
+            }
+
+            item {
+                SettingsActionItem(
+                    title = "Đổi PIN",
+                    description = "Thay đổi mã PIN 6 chữ số",
+                    onClick = {
+                        // Mở dialog nhập PIN cũ và hai lần PIN mới
+                    },
+                )
+            }
+
+            item { Spacer(Modifier.height(8.dp)) }
+
+            item {
+                Text(
+                    "Dữ liệu",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+
+            item {
+                SettingsActionItem(
+                    title = "Sao lưu dữ liệu",
+                    description = "Xuất ghi chú, thẻ và ảnh ra file JSON",
+                    onClick = {
+                        // Mở Android Storage Access Framework
+                    },
+                )
+            }
+
+            item {
+                SettingsActionItem(
+                    title = "Khôi phục dữ liệu",
+                    description = "Chọn file sao lưu để thay toàn bộ dữ liệu",
+                    onClick = {
+                        // Chọn file -> kiểm tra -> xác nhận -> khôi phục
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsSwitchItem(
+    title: String,
+    description: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        ),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    description,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            androidx.compose.material3.Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsActionItem(
+    title: String,
+    description: String,
+    onClick: () -> Unit,
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        ),
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(title, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                description,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
