@@ -53,7 +53,11 @@ private sealed interface AppScreen {
 
 @Composable
 @Preview
-fun App(repository: SafeNoteRepository, appLockService: AppLockService) {
+fun App(
+    repository: SafeNoteRepository,
+    appLockService: AppLockService,
+    onBackup: () -> Unit = {},
+) {
     MaterialTheme {
         val notes by repository.observeAll().collectAsState(emptyList())
         val tags by repository.observeTags().collectAsState(emptyList())
@@ -98,6 +102,7 @@ fun App(repository: SafeNoteRepository, appLockService: AppLockService) {
                 AppScreen.Settings -> SettingsScreen(
                     onBack = { screen = AppScreen.Notes },
                     appLockService = appLockService,
+                    onBackup = onBackup,
                 )
             }
         }
@@ -352,6 +357,7 @@ private fun TagManagementScreen(
 private fun SettingsScreen(
     onBack: () -> Unit,
     appLockService: AppLockService,
+    onBackup: () -> Unit,
 ) {
     val lockState = appLockService.getState()
     var lockEnabled by remember(lockState.lockEnabled) {
@@ -370,6 +376,7 @@ private fun SettingsScreen(
     var newPin by remember { mutableStateOf("") }
     var confirmNewPin by remember { mutableStateOf("") }
     var changePinError by remember { mutableStateOf<String?>(null) }
+    var showBackupWarning by remember { mutableStateOf(false) }
     Scaffold(
         modifier = Modifier.safeContentPadding(),
         topBar = {
@@ -461,9 +468,7 @@ private fun SettingsScreen(
                 SettingsActionItem(
                     title = "Sao lưu dữ liệu",
                     description = "Xuất ghi chú, thẻ và ảnh ra file JSON",
-                    onClick = {
-                        // Mở Android Storage Access Framework
-                    },
+                    onClick = { showBackupWarning = true },
                 )
             }
 
@@ -740,6 +745,34 @@ private fun SettingsScreen(
                 dismissButton = {
                     TextButton(onClick = {
                         showChangePinDialog = false
+                    }) {
+                        Text("Hủy")
+                    }
+                },
+            )
+        }
+
+        if (showBackupWarning) {
+            AlertDialog(
+                onDismissRequest = { showBackupWarning = false },
+                title = { Text("Cảnh báo sao lưu") },
+                text = {
+                    Text(
+                        "File sao lưu không được mã hóa. Bất kỳ ai truy cập file " +
+                            "đều có thể đọc ghi chú và ảnh."
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showBackupWarning = false
+                        onBackup()
+                    }) {
+                        Text("Tiếp tục")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        showBackupWarning = false
                     }) {
                         Text("Hủy")
                     }
