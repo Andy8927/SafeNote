@@ -22,14 +22,18 @@ import kotlinx.coroutines.launch
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.fragment.app.FragmentActivity
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
         val appLockService = AndroidAppLockService(this)
         setContent {
+            val biometricAuthenticator = remember {
+                AndroidBiometricAuthenticator(this@MainActivity)
+            }
             val database = remember {
                 createSafeNoteDatabase(this)
             }
@@ -131,6 +135,28 @@ class MainActivity : ComponentActivity() {
                 PinLockScreen(
                     appLockService = appLockService,
                     onUnlocked = { unlocked = true },
+                    onBiometricUnlock = {
+                        if (appLockService.getState().biometricEnabled &&
+                            biometricAuthenticator.isAvailable()
+                        ) {
+                            biometricAuthenticator.authenticate(
+                                onSuccess = { unlocked = true },
+                                onError = { message ->
+                                    Toast.makeText(
+                                        this@MainActivity,
+                                        message,
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                },
+                            )
+                        } else {
+                            Toast.makeText(
+                                this@MainActivity,
+                                "Vân tay không khả dụng",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    }
                 )
             }
 
@@ -201,6 +227,7 @@ fun AppAndroidPreview() {
 private class PreviewAppLockService : AppLockService {
     override fun getState() = LockState(
         lockEnabled = false,
+        biometricEnabled = false,
         hasPin = false,
     )
 
@@ -208,4 +235,5 @@ private class PreviewAppLockService : AppLockService {
     override suspend fun verifyPin(pin: String) = PinResult.Ok
     override suspend fun setLockEnabled(enabled: Boolean, pin: String) = PinResult.Ok
     override suspend fun changePin(oldPin: String, newPin: String) = PinResult.Ok
+    override suspend fun setBiometricEnabled(enabled: Boolean, pin: String) = PinResult.Ok
 }

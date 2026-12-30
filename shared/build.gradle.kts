@@ -57,6 +57,8 @@ kotlin {
             implementation(libs.compose.uiToolingPreview)
             implementation(libs.compose.uiTooling)
             implementation(libs.androidx.sqlite.bundled)
+            implementation("androidx.biometric:biometric:1.4.0")
+            implementation("androidx.fragment:fragment-ktx:1.8.6")
         }
         commonMain.dependencies {
             implementation(libs.compose.runtime)

@@ -17,6 +17,7 @@ class AndroidAppLockService(context: Context) : AppLockService {
     override fun getState(): LockState =
         LockState(
             lockEnabled = prefs.getBoolean("lockEnabled", false),
+            biometricEnabled = prefs.getBoolean("biometricEnabled", false),
             hasPin = prefs.contains("pinHash"),
         )
 
@@ -109,6 +110,19 @@ class AndroidAppLockService(context: Context) : AppLockService {
             return result
         }
 
+        return verified
+    }
+
+    override suspend fun setBiometricEnabled(
+        enabled: Boolean,
+        pin: String,
+    ): PinResult {
+        val verified = if (enabled) verifyPin(pin) else PinResult.Ok
+        if (verified is PinResult.Ok) {
+            prefs.edit()
+                .putBoolean("biometricEnabled", enabled)
+                .apply()
+        }
         return verified
     }
 
