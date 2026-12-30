@@ -40,6 +40,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 
 private sealed interface AppScreen {
     data object Notes : AppScreen
@@ -50,7 +53,7 @@ private sealed interface AppScreen {
 
 @Composable
 @Preview
-fun App(repository: SafeNoteRepository) {
+fun App(repository: SafeNoteRepository, appLockService: AppLockService) {
     MaterialTheme {
         val notes by repository.observeAll().collectAsState(emptyList())
         val tags by repository.observeTags().collectAsState(emptyList())
@@ -93,7 +96,8 @@ fun App(repository: SafeNoteRepository) {
                     },
                 )
                 AppScreen.Settings -> SettingsScreen(
-                    onBack = { screen = AppScreen.Notes }
+                    onBack = { screen = AppScreen.Notes },
+                    appLockService = appLockService,
                 )
             }
         }
@@ -347,10 +351,25 @@ private fun TagManagementScreen(
 @Composable
 private fun SettingsScreen(
     onBack: () -> Unit,
+    appLockService: AppLockService,
 ) {
-    var lockEnabled by remember { mutableStateOf(false) }
+    val lockState = appLockService.getState()
+    var lockEnabled by remember(lockState.lockEnabled) {
+        mutableStateOf(lockState.lockEnabled)
+    }
     var biometricEnabled by remember { mutableStateOf(false) }
-
+    var showCreatePinDialog by remember { mutableStateOf(false) }
+    var showDisablePinDialog by remember { mutableStateOf(false) }
+    var pin by remember { mutableStateOf("") }
+    var confirmPin by remember { mutableStateOf("") }
+    var currentPin by remember { mutableStateOf("") }
+    var pinError by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    var showChangePinDialog by remember { mutableStateOf(false) }
+    var oldPin by remember { mutableStateOf("") }
+    var newPin by remember { mutableStateOf("") }
+    var confirmNewPin by remember { mutableStateOf("") }
+    var changePinError by remember { mutableStateOf<String?>(null) }
     Scaffold(
         modifier = Modifier.safeContentPadding(),
         topBar = {
@@ -386,11 +405,18 @@ private fun SettingsScreen(
                     checked = lockEnabled,
                     onCheckedChange = { checked ->
                         if (checked) {
-                            // Mở dialog đặt PIN lần đầu
+                            if (!lockState.hasPin) {
+                                showCreatePinDialog = true
+                            } else {
+                                scope.launch {
+                                    if (appLockService.setLockEnabled(true, "") is PinResult.Ok) {
+                                        lockEnabled = true
+                                    }
+                                }
+                            }
                         } else {
-                            // Yêu cầu nhập PIN hiện tại rồi tắt khóa
+                            showDisablePinDialog = true
                         }
-                        lockEnabled = checked
                     },
                 )
             }
@@ -412,7 +438,11 @@ private fun SettingsScreen(
                     title = "Đổi PIN",
                     description = "Thay đổi mã PIN 6 chữ số",
                     onClick = {
-                        // Mở dialog nhập PIN cũ và hai lần PIN mới
+                        oldPin = ""
+                        newPin = ""
+                        confirmNewPin = ""
+                        changePinError = null
+                        showChangePinDialog = true
                     },
                 )
             }
@@ -446,6 +476,275 @@ private fun SettingsScreen(
                     },
                 )
             }
+        }
+        if (showCreatePinDialog) {
+            AlertDialog(
+                onDismissRequest = {
+                    showCreatePinDialog = false
+                    pin = ""
+                    confirmPin = ""
+                    pinError = null
+                },
+                title = { Text("Tạo PIN") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        OutlinedTextField(
+                            value = pin,
+                            onValueChange = {
+                                pin = it.take(6).filter(Char::isDigit)
+                                pinError = null
+                            },
+                            label = { Text("PIN 6 chữ số") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.NumberPassword,
+                            ),
+                            singleLine = true,
+                        )
+
+                        OutlinedTextField(
+                            value = confirmPin,
+                            onValueChange = {
+                                confirmPin = it.take(6).filter(Char::isDigit)
+                                pinError = null
+                            },
+                            label = { Text("Nhập lại PIN") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.NumberPassword,
+                            ),
+                            singleLine = true,
+                        )
+
+                        pinError?.let {
+                            Text(
+                                it,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = pin.length == 6 && confirmPin.length == 6,
+                        onClick = {
+                            if (pin != confirmPin) {
+                                pinError = "Hai PIN không khớp"
+                                return@TextButton
+                            }
+
+                            scope.launch {
+                                when (appLockService.setPin(pin)) {
+                                    PinResult.Ok -> {
+                                        lockEnabled = true
+                                        showCreatePinDialog = false
+                                        pin = ""
+                                        confirmPin = ""
+                                    }
+                                    else -> {
+                                        pinError = "PIN phải gồm đúng 6 chữ số"
+                                    }
+                                }
+                            }
+                        },
+                    ) {
+                        Text("Xác nhận")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showCreatePinDialog = false }) {
+                        Text("Hủy")
+                    }
+                },
+            )
+        }
+
+        if (showDisablePinDialog) {
+            AlertDialog(
+                onDismissRequest = {
+                    showDisablePinDialog = false
+                    currentPin = ""
+                    pinError = null
+                },
+                title = { Text("Tắt khóa ứng dụng") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        OutlinedTextField(
+                            value = currentPin,
+                            onValueChange = {
+                                currentPin = it.take(6).filter(Char::isDigit)
+                                pinError = null
+                            },
+                            label = { Text("Nhập PIN hiện tại") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.NumberPassword,
+                            ),
+                            singleLine = true,
+                        )
+
+                        pinError?.let {
+                            Text(
+                                it,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = currentPin.length == 6,
+                        onClick = {
+                            scope.launch {
+                                when (appLockService.setLockEnabled(false, currentPin)) {
+                                    PinResult.Ok -> {
+                                        lockEnabled = false
+                                        showDisablePinDialog = false
+                                        currentPin = ""
+                                        pinError = null
+                                    }
+                                    is PinResult.Wrong -> {
+                                        pinError = "PIN sai"
+                                    }
+                                    is PinResult.LockedOut -> {
+                                        pinError = "Nhập PIN bị khóa tạm thời"
+                                    }
+                                    PinResult.Error -> {
+                                        pinError = "PIN không hợp lệ"
+                                    }
+                                }
+                            }
+                        },
+                    ) {
+                        Text("Xác nhận")
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            showDisablePinDialog = false
+                            currentPin = ""
+                            pinError = null
+                        },
+                    ) {
+                        Text("Hủy")
+                    }
+                },
+            )
+        }
+
+        if (showChangePinDialog) {
+            AlertDialog(
+                onDismissRequest = {
+                    showChangePinDialog = false
+                },
+                title = { Text("Đổi PIN") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        OutlinedTextField(
+                            value = oldPin,
+                            onValueChange = {
+                                oldPin = it.take(6).filter(Char::isDigit)
+                                changePinError = null
+                            },
+                            label = { Text("PIN cũ") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.NumberPassword,
+                            ),
+                            singleLine = true,
+                        )
+
+                        OutlinedTextField(
+                            value = newPin,
+                            onValueChange = {
+                                newPin = it.take(6).filter(Char::isDigit)
+                                changePinError = null
+                            },
+                            label = { Text("PIN mới") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.NumberPassword,
+                            ),
+                            singleLine = true,
+                        )
+
+                        OutlinedTextField(
+                            value = confirmNewPin,
+                            onValueChange = {
+                                confirmNewPin = it.take(6).filter(Char::isDigit)
+                                changePinError = null
+                            },
+                            label = { Text("Xác nhận PIN mới") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.NumberPassword,
+                            ),
+                            singleLine = true,
+                        )
+
+                        changePinError?.let {
+                            Text(
+                                it,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled =
+                            oldPin.length == 6 &&
+                                    newPin.length == 6 &&
+                                    confirmNewPin.length == 6,
+                        onClick = {
+                            if (newPin != confirmNewPin) {
+                                changePinError = "PIN mới không khớp"
+                                return@TextButton
+                            }
+                            if (newPin == oldPin) {
+                                changePinError = "PIN mới không được trùng với PIN cũ"
+                                return@TextButton
+                            }
+
+                            scope.launch {
+                                when (appLockService.changePin(oldPin, newPin)) {
+                                    PinResult.Ok -> {
+                                        showChangePinDialog = false
+                                        oldPin = ""
+                                        newPin = ""
+                                        confirmNewPin = ""
+                                    }
+
+                                    is PinResult.Wrong -> {
+                                        changePinError =
+                                            "PIN cũ không đúng"
+                                    }
+
+                                    is PinResult.LockedOut -> {
+                                        changePinError =
+                                            "Nhập PIN đang bị khóa tạm thời"
+                                    }
+
+                                    PinResult.Error -> {
+                                        changePinError =
+                                            "PIN phải gồm đúng 6 chữ số"
+                                    }
+                                }
+                            }
+                        },
+                    ) {
+                        Text("Xác nhận")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        showChangePinDialog = false
+                    }) {
+                        Text("Hủy")
+                    }
+                },
+            )
         }
     }
 }
@@ -509,6 +808,94 @@ private fun SettingsActionItem(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+}
+
+@Composable
+fun PinLockScreen(
+    appLockService: AppLockService,
+    onUnlocked: () -> Unit,
+) {
+    var pin by remember { mutableStateOf("") }
+    var message by remember {
+        mutableStateOf("Nhập PIN để mở SafeNote")
+    }
+    val scope = rememberCoroutineScope()
+
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .safeContentPadding(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(
+                "SafeNote",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+            )
+
+            Spacer(Modifier.height(8.dp))
+
+            Text(
+                message,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            Spacer(Modifier.height(24.dp))
+
+            OutlinedTextField(
+                value = pin,
+                onValueChange = {
+                    pin = it.take(6).filter(Char::isDigit)
+                },
+                label = { Text("Mã PIN") },
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.NumberPassword,
+                ),
+                singleLine = true,
+            )
+
+            Spacer(Modifier.height(16.dp))
+
+            Button(
+                enabled = pin.length == 6,
+                onClick = {
+                    scope.launch {
+                        when (val result =
+                            appLockService.verifyPin(pin)
+                        ) {
+                            PinResult.Ok -> onUnlocked()
+
+                            is PinResult.Wrong -> {
+                                pin = ""
+                                message =
+                                    "PIN sai. Còn ${result.attemptsLeft} lần thử."
+                            }
+
+                            is PinResult.LockedOut -> {
+                                pin = ""
+                                message =
+                                    "Thử lại sau ${result.retryAfterSeconds} giây."
+                            }
+
+                            PinResult.Error -> {
+                                pin = ""
+                                message = "Vui lòng nhập đủ 6 chữ số"
+                            }
+                        }
+                    }
+                },
+            ) {
+                Text("Mở khóa")
+            }
         }
     }
 }
