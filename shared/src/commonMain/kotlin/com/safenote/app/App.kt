@@ -1,6 +1,7 @@
 package com.safenote.app
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,16 +41,25 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 
 private sealed interface AppScreen {
     data object Notes : AppScreen
     data class Editor(val noteId: Long?) : AppScreen
     data object Tags : AppScreen
+    data object Settings: AppScreen
 }
 
 @Composable
 @Preview
-fun App(repository: SafeNoteRepository) {
+fun App(
+    repository: SafeNoteRepository,
+    appLockService: AppLockService,
+    onBackup: () -> Unit = {},
+    onRestore: () -> Unit = {},
+) {
     MaterialTheme {
         val notes by repository.observeAll().collectAsState(emptyList())
         val tags by repository.observeTags().collectAsState(emptyList())
@@ -63,6 +73,10 @@ fun App(repository: SafeNoteRepository) {
                     onCreateNote = { screen = AppScreen.Editor(null) },
                     onOpenNote = { screen = AppScreen.Editor(it) },
                     onOpenTags = { screen = AppScreen.Tags },
+                    onOpenSettings = { screen = AppScreen.Settings },
+                    onDeleteNote = { note ->
+                        scope.launch { repository.deleteNote(note.id) }
+                    },
                 )
                 AppScreen.Tags -> TagManagementScreen(
                     tags = tags,
@@ -90,6 +104,12 @@ fun App(repository: SafeNoteRepository) {
                         }
                     },
                 )
+                AppScreen.Settings -> SettingsScreen(
+                    onBack = { screen = AppScreen.Notes },
+                    appLockService = appLockService,
+                    onBackup = onBackup,
+                    onRestore = onRestore,
+                )
             }
         }
     }
@@ -102,8 +122,11 @@ private fun NotesListScreen(
     onCreateNote: () -> Unit,
     onOpenNote: (Long) -> Unit,
     onOpenTags: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onDeleteNote: (Note) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
+    var noteToDelete by remember { mutableStateOf<Note?>(null) }
     val visibleNotes = notes.filter { note ->
         query.isBlank() || note.title.contains(query, ignoreCase = true) ||
             note.content.contains(query, ignoreCase = true) ||
@@ -121,7 +144,10 @@ private fun NotesListScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 },
-                actions = { TextButton(onClick = onOpenTags) { Text("Quản lý thẻ") } },
+                actions = {
+                    TextButton(onClick = onOpenTags) { Text("Quản lý thẻ") }
+                    TextButton(onClick = onOpenSettings) { Text("Cài đặt") }
+                },
             )
         },
         floatingActionButton = {
@@ -147,36 +173,109 @@ private fun NotesListScreen(
             Spacer(Modifier.height(10.dp))
             if (visibleNotes.isEmpty()) EmptyNotesState(query, onCreateNote)
             else LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(visibleNotes, key = { it.id }) { note -> NoteCard(note) { onOpenNote(note.id) } }
+                items(visibleNotes, key = { it.id }) { note ->
+                    NoteCard(
+                        note = note,
+                        onClick = { onOpenNote(note.id) },
+                        onLongClick = { noteToDelete = note },
+                        onDeleteClick = { noteToDelete = note },
+                    )
+                }
             }
         }
     }
+
+    noteToDelete?.let { note ->
+        AlertDialog(
+            onDismissRequest = { noteToDelete = null },
+            title = { Text("Xóa ghi chú") },
+            text = { Text("Bạn có chắc muốn xóa ghi chú này không?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDeleteNote(note)
+                    noteToDelete = null
+                }) {
+                    Text("Xóa")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { noteToDelete = null }) {
+                    Text("Hủy")
+                }
+            },
+        )
+    }
+
 }
 
 @Composable
-private fun NoteCard(note: Note, onClick: () -> Unit) {
+private fun NoteCard(
+    note: Note,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onDeleteClick: () -> Unit,
+) {
     Card(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
-        Column(Modifier.padding(16.dp)) {
-            Text(note.title.ifBlank { "Chưa có tiêu đề" }, style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(6.dp))
-            Text(note.content, style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            if (note.tags.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
-                Text(note.tags.joinToString("  ") { "#${it.name}" },
-                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-            }
-            if (supportsImageAttachments && note.imagePath != null) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .combinedClickable(
+                        onClick = onClick,
+                        onLongClick = onLongClick,
+                    )
+                    .padding(16.dp),
+            ) {
+                Text(
+                    note.title.ifBlank { "Chưa có tiêu đề" },
+                    modifier = Modifier.padding(end = 52.dp),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    note.content,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (note.tags.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        note.tags.joinToString("  ") { "#${it.name}" },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                if (supportsImageAttachments && note.imagePath != null) {
+                    Spacer(Modifier.height(10.dp))
+                    ImagePreview(note.imagePath, Modifier.fillMaxWidth())
+                }
                 Spacer(Modifier.height(10.dp))
-                ImagePreview(note.imagePath, Modifier.fillMaxWidth())
+                Text(
+                    "Đã cập nhật",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
             }
-            Spacer(Modifier.height(10.dp))
-            Text("Đã cập nhật", style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary)
+
+            TextButton(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 4.dp, end = 8.dp),
+                onClick = onDeleteClick,
+            ) {
+                Text(
+                    "Xóa",
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
         }
     }
 }
@@ -331,5 +430,585 @@ private fun TagManagementScreen(
             },
             dismissButton = { TextButton(onClick = { showEditor = false }) { Text("Hủy") } },
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SettingsScreen(
+    onBack: () -> Unit,
+    appLockService: AppLockService,
+    onBackup: () -> Unit,
+    onRestore: () -> Unit,
+) {
+    val lockState = appLockService.getState()
+    var lockEnabled by remember(lockState.lockEnabled) {
+        mutableStateOf(lockState.lockEnabled)
+    }
+    var biometricEnabled by remember { mutableStateOf(false) }
+    var showCreatePinDialog by remember { mutableStateOf(false) }
+    var showDisablePinDialog by remember { mutableStateOf(false) }
+    var pin by remember { mutableStateOf("") }
+    var confirmPin by remember { mutableStateOf("") }
+    var currentPin by remember { mutableStateOf("") }
+    var pinError by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    var showChangePinDialog by remember { mutableStateOf(false) }
+    var oldPin by remember { mutableStateOf("") }
+    var newPin by remember { mutableStateOf("") }
+    var confirmNewPin by remember { mutableStateOf("") }
+    var changePinError by remember { mutableStateOf<String?>(null) }
+    var showBackupWarning by remember { mutableStateOf(false) }
+    Scaffold(
+        modifier = Modifier.safeContentPadding(),
+        topBar = {
+            TopAppBar(
+                title = { Text("Cài đặt") },
+                navigationIcon = {
+                    TextButton(onClick = onBack) {
+                        Text("Quay lại")
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item {
+                Text(
+                    "Bảo mật",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+
+            item {
+                SettingsSwitchItem(
+                    title = "Khóa ứng dụng",
+                    description = "Yêu cầu PIN hoặc sinh trắc học khi mở app",
+                    checked = lockEnabled,
+                    onCheckedChange = { checked ->
+                        if (checked) {
+                            if (!lockState.hasPin) {
+                                showCreatePinDialog = true
+                            } else {
+                                scope.launch {
+                                    if (appLockService.setLockEnabled(true, "") is PinResult.Ok) {
+                                        lockEnabled = true
+                                    }
+                                }
+                            }
+                        } else {
+                            showDisablePinDialog = true
+                        }
+                    },
+                )
+            }
+
+            item {
+                SettingsSwitchItem(
+                    title = "Sinh trắc học",
+                    description = "Dùng vân tay hoặc khuôn mặt để mở app",
+                    checked = biometricEnabled,
+                    onCheckedChange = { checked ->
+                        // Chỉ cho phép khi đã có PIN
+                        biometricEnabled = checked
+                    },
+                )
+            }
+
+            item {
+                SettingsActionItem(
+                    title = "Đổi PIN",
+                    description = "Thay đổi mã PIN 6 chữ số",
+                    onClick = {
+                        oldPin = ""
+                        newPin = ""
+                        confirmNewPin = ""
+                        changePinError = null
+                        showChangePinDialog = true
+                    },
+                )
+            }
+
+            item { Spacer(Modifier.height(8.dp)) }
+
+            item {
+                Text(
+                    "Dữ liệu",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+
+            item {
+                SettingsActionItem(
+                    title = "Sao lưu dữ liệu",
+                    description = "Xuất ghi chú, thẻ và ảnh ra file JSON",
+                    onClick = { showBackupWarning = true },
+                )
+            }
+
+            item {
+                SettingsActionItem(
+                    title = "Khôi phục dữ liệu",
+                    description = "Chọn file sao lưu để thay toàn bộ dữ liệu",
+                    onClick = onRestore,
+                )
+            }
+        }
+        if (showCreatePinDialog) {
+            AlertDialog(
+                onDismissRequest = {
+                    showCreatePinDialog = false
+                    pin = ""
+                    confirmPin = ""
+                    pinError = null
+                },
+                title = { Text("Tạo PIN") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        OutlinedTextField(
+                            value = pin,
+                            onValueChange = {
+                                pin = it.take(6).filter(Char::isDigit)
+                                pinError = null
+                            },
+                            label = { Text("PIN 6 chữ số") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.NumberPassword,
+                            ),
+                            singleLine = true,
+                        )
+
+                        OutlinedTextField(
+                            value = confirmPin,
+                            onValueChange = {
+                                confirmPin = it.take(6).filter(Char::isDigit)
+                                pinError = null
+                            },
+                            label = { Text("Nhập lại PIN") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.NumberPassword,
+                            ),
+                            singleLine = true,
+                        )
+
+                        pinError?.let {
+                            Text(
+                                it,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = pin.length == 6 && confirmPin.length == 6,
+                        onClick = {
+                            if (pin != confirmPin) {
+                                pinError = "Hai PIN không khớp"
+                                return@TextButton
+                            }
+
+                            scope.launch {
+                                when (appLockService.setPin(pin)) {
+                                    PinResult.Ok -> {
+                                        lockEnabled = true
+                                        showCreatePinDialog = false
+                                        pin = ""
+                                        confirmPin = ""
+                                    }
+                                    else -> {
+                                        pinError = "PIN phải gồm đúng 6 chữ số"
+                                    }
+                                }
+                            }
+                        },
+                    ) {
+                        Text("Xác nhận")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showCreatePinDialog = false }) {
+                        Text("Hủy")
+                    }
+                },
+            )
+        }
+
+        if (showDisablePinDialog) {
+            AlertDialog(
+                onDismissRequest = {
+                    showDisablePinDialog = false
+                    currentPin = ""
+                    pinError = null
+                },
+                title = { Text("Tắt khóa ứng dụng") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        OutlinedTextField(
+                            value = currentPin,
+                            onValueChange = {
+                                currentPin = it.take(6).filter(Char::isDigit)
+                                pinError = null
+                            },
+                            label = { Text("Nhập PIN hiện tại") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.NumberPassword,
+                            ),
+                            singleLine = true,
+                        )
+
+                        pinError?.let {
+                            Text(
+                                it,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = currentPin.length == 6,
+                        onClick = {
+                            scope.launch {
+                                when (appLockService.setLockEnabled(false, currentPin)) {
+                                    PinResult.Ok -> {
+                                        lockEnabled = false
+                                        showDisablePinDialog = false
+                                        currentPin = ""
+                                        pinError = null
+                                    }
+                                    is PinResult.Wrong -> {
+                                        pinError = "PIN sai"
+                                    }
+                                    is PinResult.LockedOut -> {
+                                        pinError = "Nhập PIN bị khóa tạm thời"
+                                    }
+                                    PinResult.Error -> {
+                                        pinError = "PIN không hợp lệ"
+                                    }
+                                }
+                            }
+                        },
+                    ) {
+                        Text("Xác nhận")
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            showDisablePinDialog = false
+                            currentPin = ""
+                            pinError = null
+                        },
+                    ) {
+                        Text("Hủy")
+                    }
+                },
+            )
+        }
+
+        if (showChangePinDialog) {
+            AlertDialog(
+                onDismissRequest = {
+                    showChangePinDialog = false
+                },
+                title = { Text("Đổi PIN") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        OutlinedTextField(
+                            value = oldPin,
+                            onValueChange = {
+                                oldPin = it.take(6).filter(Char::isDigit)
+                                changePinError = null
+                            },
+                            label = { Text("PIN cũ") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.NumberPassword,
+                            ),
+                            singleLine = true,
+                        )
+
+                        OutlinedTextField(
+                            value = newPin,
+                            onValueChange = {
+                                newPin = it.take(6).filter(Char::isDigit)
+                                changePinError = null
+                            },
+                            label = { Text("PIN mới") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.NumberPassword,
+                            ),
+                            singleLine = true,
+                        )
+
+                        OutlinedTextField(
+                            value = confirmNewPin,
+                            onValueChange = {
+                                confirmNewPin = it.take(6).filter(Char::isDigit)
+                                changePinError = null
+                            },
+                            label = { Text("Xác nhận PIN mới") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.NumberPassword,
+                            ),
+                            singleLine = true,
+                        )
+
+                        changePinError?.let {
+                            Text(
+                                it,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled =
+                            oldPin.length == 6 &&
+                                    newPin.length == 6 &&
+                                    confirmNewPin.length == 6,
+                        onClick = {
+                            if (newPin != confirmNewPin) {
+                                changePinError = "PIN mới không khớp"
+                                return@TextButton
+                            }
+                            if (newPin == oldPin) {
+                                changePinError = "PIN mới không được trùng với PIN cũ"
+                                return@TextButton
+                            }
+
+                            scope.launch {
+                                when (appLockService.changePin(oldPin, newPin)) {
+                                    PinResult.Ok -> {
+                                        showChangePinDialog = false
+                                        oldPin = ""
+                                        newPin = ""
+                                        confirmNewPin = ""
+                                    }
+
+                                    is PinResult.Wrong -> {
+                                        changePinError =
+                                            "PIN cũ không đúng"
+                                    }
+
+                                    is PinResult.LockedOut -> {
+                                        changePinError =
+                                            "Nhập PIN đang bị khóa tạm thời"
+                                    }
+
+                                    PinResult.Error -> {
+                                        changePinError =
+                                            "PIN phải gồm đúng 6 chữ số"
+                                    }
+                                }
+                            }
+                        },
+                    ) {
+                        Text("Xác nhận")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        showChangePinDialog = false
+                    }) {
+                        Text("Hủy")
+                    }
+                },
+            )
+        }
+
+        if (showBackupWarning) {
+            AlertDialog(
+                onDismissRequest = { showBackupWarning = false },
+                title = { Text("Cảnh báo sao lưu") },
+                text = {
+                    Text(
+                        "File sao lưu không được mã hóa. Bất kỳ ai truy cập file " +
+                            "đều có thể đọc ghi chú và ảnh."
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showBackupWarning = false
+                        onBackup()
+                    }) {
+                        Text("Tiếp tục")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        showBackupWarning = false
+                    }) {
+                        Text("Hủy")
+                    }
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsSwitchItem(
+    title: String,
+    description: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        ),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    description,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            androidx.compose.material3.Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsActionItem(
+    title: String,
+    description: String,
+    onClick: () -> Unit,
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        ),
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(title, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                description,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+fun PinLockScreen(
+    appLockService: AppLockService,
+    onUnlocked: () -> Unit,
+) {
+    var pin by remember { mutableStateOf("") }
+    var message by remember {
+        mutableStateOf("Nhập PIN để mở SafeNote")
+    }
+    val scope = rememberCoroutineScope()
+
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .safeContentPadding(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(
+                "SafeNote",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+            )
+
+            Spacer(Modifier.height(8.dp))
+
+            Text(
+                message,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            Spacer(Modifier.height(24.dp))
+
+            OutlinedTextField(
+                value = pin,
+                onValueChange = {
+                    pin = it.take(6).filter(Char::isDigit)
+                },
+                label = { Text("Mã PIN") },
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.NumberPassword,
+                ),
+                singleLine = true,
+            )
+
+            Spacer(Modifier.height(16.dp))
+
+            Button(
+                enabled = pin.length == 6,
+                onClick = {
+                    scope.launch {
+                        when (val result =
+                            appLockService.verifyPin(pin)
+                        ) {
+                            PinResult.Ok -> onUnlocked()
+
+                            is PinResult.Wrong -> {
+                                pin = ""
+                                message =
+                                    "PIN sai. Còn ${result.attemptsLeft} lần thử."
+                            }
+
+                            is PinResult.LockedOut -> {
+                                pin = ""
+                                message =
+                                    "Thử lại sau ${result.retryAfterSeconds} giây."
+                            }
+
+                            PinResult.Error -> {
+                                pin = ""
+                                message = "Vui lòng nhập đủ 6 chữ số"
+                            }
+                        }
+                    }
+                },
+            ) {
+                Text("Mở khóa")
+            }
+        }
     }
 }

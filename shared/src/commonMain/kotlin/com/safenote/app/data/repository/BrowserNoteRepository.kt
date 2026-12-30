@@ -54,6 +54,10 @@ class BrowserNoteRepository : SafeNoteRepository {
         return updated
     }
 
+    override suspend fun deleteNote(id: Long) {
+        publish(notes.value.filterNot { it.id == id })
+    }
+
     private fun publish(updated: List<Note>) {
         val sorted = updated.sortedByDescending { it.updatedAt }
         notes.value = sorted

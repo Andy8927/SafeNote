@@ -15,6 +15,7 @@ interface NoteRepository {
         imagePath: String? = null,
         tags: List<Tag> = emptyList(),
     ): Note?
+    suspend fun deleteNote(id: Long)
 }
 
 interface TagRepository {
@@ -78,6 +79,12 @@ class InMemoryNoteRepository : SafeNoteRepository {
         notes[index] = updated
         publishNotes()
         return updated
+    }
+
+    override suspend fun deleteNote(id: Long) {
+        val removed = notes.firstOrNull { it.id == id } ?: return
+        notes.removeAll { it.id == id }
+        publishNotes()
     }
 
     override suspend fun createTag(name: String, color: String): Tag {
