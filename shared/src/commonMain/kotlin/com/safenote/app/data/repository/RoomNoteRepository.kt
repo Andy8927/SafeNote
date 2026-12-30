@@ -1,25 +1,52 @@
 package com.safenote.app.data.repository
 
 import com.safenote.app.Note
-import com.safenote.app.NoteRepository
+import com.safenote.app.SafeNoteRepository
+import com.safenote.app.Tag
 import com.safenote.app.data.local.SafeNoteDatabase
 import com.safenote.app.data.local.entity.NoteEntity
+import com.safenote.app.data.local.entity.NoteTagEntity
+import com.safenote.app.data.local.entity.TagEntity
 import com.safenote.app.nowMillis
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 
 class RoomNoteRepository(
     private val database: SafeNoteDatabase,
-) : NoteRepository {
+) : SafeNoteRepository {
     private val noteDao = database.noteDao()
+    private val tagDao = database.tagDao()
+    private val noteTagDao = database.noteTagDao()
 
-    override fun observeAll(): Flow<List<Note>> = noteDao.observeAll().map { entities ->
-        entities.map(NoteEntity::toDomain)
+    override fun observeAll(): Flow<List<Note>> = combine(
+        noteDao.observeAll(),
+        tagDao.observeAll(),
+        noteTagDao.observeAll(),
+    ) { noteEntities, tagEntities, links ->
+        val tagsById = tagEntities.associateBy { it.id }
+        val tagsByNoteId = links.groupBy { it.noteId }.mapValues { (_, noteLinks) ->
+            noteLinks.mapNotNull { tagsById[it.tagId]?.toDomain() }
+        }
+        noteEntities.map { it.toDomain(tagsByNoteId[it.id].orEmpty()) }
     }
 
-    override suspend fun getById(id: Long): Note? = noteDao.getById(id)?.toDomain()
+    override fun observeTags(): Flow<List<Tag>> = tagDao.observeAll().map { tags ->
+        tags.map(TagEntity::toDomain)
+    }
 
-    override suspend fun create(title: String, content: String, imagePath: String?): Note {
+    override suspend fun getById(id: Long): Note? {
+        val entity = noteDao.getById(id) ?: return null
+        val tags = noteTagDao.getTagIdsForNote(id).mapNotNull { tagDao.getById(it)?.toDomain() }
+        return entity.toDomain(tags)
+    }
+
+    override suspend fun create(
+        title: String,
+        content: String,
+        imagePath: String?,
+        tags: List<Tag>,
+    ): Note {
         val now = nowMillis()
         val entity = NoteEntity(
             title = title,
@@ -30,7 +57,8 @@ class RoomNoteRepository(
             updatedAt = now,
         )
         val id = noteDao.insert(entity)
-        return entity.copy(id = id).toDomain()
+        replaceTags(id, tags)
+        return entity.copy(id = id).toDomain(tags)
     }
 
     override suspend fun update(
@@ -38,6 +66,7 @@ class RoomNoteRepository(
         title: String,
         content: String,
         imagePath: String?,
+        tags: List<Tag>,
     ): Note? {
         val existing = noteDao.getById(id) ?: return null
         val entity = existing.copy(
@@ -48,15 +77,56 @@ class RoomNoteRepository(
             updatedAt = nowMillis(),
         )
         noteDao.update(entity)
-        return entity.toDomain()
+        replaceTags(id, tags)
+        return entity.toDomain(tags)
+    }
+
+    override suspend fun createTag(name: String, color: String): Tag {
+        val trimmed = name.trim()
+        val existing = tagDao.getByNameKey(trimmed.lowercase())
+        if (existing != null) return existing.toDomain()
+        val tag = Tag(name = trimmed, color = color)
+        val id = tagDao.insert(tag.toEntity())
+        return tag.copy(id = id)
+    }
+
+    override suspend fun updateTag(id: Long, name: String, color: String): Tag? {
+        val existing = tagDao.getById(id) ?: return null
+        val trimmed = name.trim()
+        val key = trimmed.lowercase()
+        val duplicate = tagDao.getByNameKey(key)
+        if (duplicate != null && duplicate.id != id) return null
+        val updated = existing.copy(name = trimmed, nameKey = key, color = color)
+        tagDao.update(updated)
+        return updated.toDomain()
+    }
+
+    override suspend fun deleteTag(id: Long) {
+        noteTagDao.deleteForTag(id)
+        tagDao.deleteById(id)
+    }
+
+    private suspend fun replaceTags(noteId: Long, tags: List<Tag>) {
+        noteTagDao.deleteForNote(noteId)
+        noteTagDao.insertAll(tags.map { NoteTagEntity(noteId = noteId, tagId = it.id) })
     }
 }
 
-private fun NoteEntity.toDomain() = Note(
+private fun NoteEntity.toDomain(tags: List<Tag>) = Note(
     id = id,
     title = title,
     content = content,
     imagePath = imagePath,
     createdAt = createdAt,
     updatedAt = updatedAt,
+    tags = tags,
+)
+
+private fun TagEntity.toDomain() = Tag(id = id, name = name, color = color)
+
+private fun Tag.toEntity() = TagEntity(
+    id = id,
+    name = name,
+    nameKey = name.trim().lowercase(),
+    color = color,
 )

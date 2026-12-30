@@ -1,9 +1,24 @@
 package com.safenote.app
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import kotlin.js.Date
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.dp
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
+import kotlin.js.ExperimentalWasmJsInterop
+import org.jetbrains.skia.Image as SkiaImage
+import web.dom.document
+import web.events.EventHandler
+import web.file.FileReader
+import web.html.HTMLInputElement
 
 class WasmPlatform: Platform {
     override val name: String = "Web with Kotlin/Wasm"
@@ -11,14 +26,57 @@ class WasmPlatform: Platform {
 
 actual fun getPlatform(): Platform = WasmPlatform()
 
-actual fun nowMillis(): Long = Date().getTime().toLong()
+@OptIn(ExperimentalWasmJsInterop::class)
+private fun jsDateNow(): Double = js("Date.now()")
 
-actual val supportsImageAttachments: Boolean = false
+actual fun nowMillis(): Long = jsDateNow().toLong()
+
+actual val supportsImageAttachments: Boolean = true
 
 @Composable
-actual fun ImagePickerButton(onImageSelected: (String) -> Unit) = Unit
+actual fun ImagePickerButton(onImageSelected: (String) -> Unit) {
+    Button(
+        onClick = {
+            val input = document.createElement("input") as HTMLInputElement
+            input.setAttribute("type", "file")
+            input.setAttribute("accept", "image/*")
+            input.onchange = EventHandler {
+                val file = input.files?.item(0) ?: return@EventHandler
+                val reader = FileReader()
+                reader.onload = EventHandler {
+                    val dataUrl = reader.result?.toString()
+                    if (!dataUrl.isNullOrBlank()) {
+                        onImageSelected(dataUrl)
+                    }
+                }
+                reader.readAsDataURL(file)
+            }
+            input.click()
+        },
+    ) {
+        Text("Chọn ảnh")
+    }
+}
 
+@OptIn(ExperimentalEncodingApi::class)
 @Composable
 actual fun ImagePreview(source: String, modifier: Modifier) {
-    Text("Ảnh đính kèm chỉ hỗ trợ trên Android")
+    val bitmap = remember(source) {
+        runCatching {
+            val base64 = source.substringAfter("base64,", "")
+            if (base64.isBlank()) return@runCatching null
+            val bytes = Base64.decode(base64)
+            SkiaImage.makeFromEncoded(bytes).toComposeImageBitmap()
+        }.getOrNull()
+    }
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = modifier.fillMaxWidth().height(180.dp),
+        )
+    } else {
+        Text("Không thể hiển thị ảnh")
+    }
 }

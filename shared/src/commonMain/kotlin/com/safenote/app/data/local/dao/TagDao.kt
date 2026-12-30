@@ -15,6 +15,9 @@ interface TagDao {
     @Query("SELECT * FROM tags WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): TagEntity?
 
+    @Query("SELECT * FROM tags WHERE nameKey = :nameKey LIMIT 1")
+    suspend fun getByNameKey(nameKey: String): TagEntity?
+
     @Insert
     suspend fun insert(tag: TagEntity): Long
 

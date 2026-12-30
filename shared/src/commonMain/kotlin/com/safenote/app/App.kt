@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeContentPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -43,13 +44,15 @@ import kotlinx.coroutines.launch
 private sealed interface AppScreen {
     data object Notes : AppScreen
     data class Editor(val noteId: Long?) : AppScreen
+    data object Tags : AppScreen
 }
 
 @Composable
 @Preview
-fun App(repository: NoteRepository) {
+fun App(repository: SafeNoteRepository) {
     MaterialTheme {
         val notes by repository.observeAll().collectAsState(emptyList())
+        val tags by repository.observeTags().collectAsState(emptyList())
         var screen by remember { mutableStateOf<AppScreen>(AppScreen.Notes) }
         val scope = rememberCoroutineScope()
 
@@ -59,16 +62,29 @@ fun App(repository: NoteRepository) {
                     notes = notes,
                     onCreateNote = { screen = AppScreen.Editor(null) },
                     onOpenNote = { screen = AppScreen.Editor(it) },
+                    onOpenTags = { screen = AppScreen.Tags },
+                )
+                AppScreen.Tags -> TagManagementScreen(
+                    tags = tags,
+                    onBack = { screen = AppScreen.Notes },
+                    onSave = { id, name, color ->
+                        scope.launch {
+                            if (id == null) repository.createTag(name, color)
+                            else repository.updateTag(id, name, color)
+                        }
+                    },
+                    onDelete = { tag -> scope.launch { repository.deleteTag(tag.id) } },
                 )
                 is AppScreen.Editor -> NoteEditorScreen(
                     note = currentScreen.noteId?.let { id -> notes.firstOrNull { it.id == id } },
+                    availableTags = tags,
                     onBack = { screen = AppScreen.Notes },
-                    onSave = { title, content, imagePath ->
+                    onSave = { title, content, imagePath, selectedTags ->
                         scope.launch {
                             if (currentScreen.noteId == null) {
-                                repository.create(title, content, imagePath)
+                                repository.create(title, content, imagePath, selectedTags)
                             } else {
-                                repository.update(currentScreen.noteId, title, content, imagePath)
+                                repository.update(currentScreen.noteId, title, content, imagePath, selectedTags)
                             }
                             screen = AppScreen.Notes
                         }
@@ -85,11 +101,13 @@ private fun NotesListScreen(
     notes: List<Note>,
     onCreateNote: () -> Unit,
     onOpenNote: (Long) -> Unit,
+    onOpenTags: () -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
     val visibleNotes = notes.filter { note ->
         query.isBlank() || note.title.contains(query, ignoreCase = true) ||
-            note.content.contains(query, ignoreCase = true)
+            note.content.contains(query, ignoreCase = true) ||
+            note.tags.any { it.name.contains(query, ignoreCase = true) }
     }
 
     Scaffold(
@@ -99,13 +117,11 @@ private fun NotesListScreen(
                 title = {
                     Column {
                         Text("SafeNote", fontWeight = FontWeight.Bold)
-                        Text(
-                            "Ghi chú của bạn",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Text("Ghi chú của bạn", style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 },
+                actions = { TextButton(onClick = onOpenTags) { Text("Quản lý thẻ") } },
             )
         },
         floatingActionButton = {
@@ -115,10 +131,7 @@ private fun NotesListScreen(
         },
     ) { padding ->
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = 20.dp),
+            modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp),
         ) {
             OutlinedTextField(
                 value = query,
@@ -126,26 +139,15 @@ private fun NotesListScreen(
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 label = { Text("Tìm kiếm ghi chú") },
-                placeholder = { Text("Theo tiêu đề hoặc nội dung") },
+                placeholder = { Text("Theo tiêu đề, nội dung hoặc thẻ") },
             )
             Spacer(Modifier.height(20.dp))
-            Text(
-                if (query.isBlank()) "Gần đây" else "Kết quả tìm kiếm",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
+            Text(if (query.isBlank()) "Gần đây" else "Kết quả tìm kiếm",
+                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(10.dp))
-            if (visibleNotes.isEmpty()) {
-                EmptyNotesState(query, onCreateNote)
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    items(visibleNotes, key = { it.id }) { note ->
-                        NoteCard(note) { onOpenNote(note.id) }
-                    }
-                }
+            if (visibleNotes.isEmpty()) EmptyNotesState(query, onCreateNote)
+            else LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(visibleNotes, key = { it.id }) { note -> NoteCard(note) { onOpenNote(note.id) } }
             }
         }
     }
@@ -157,32 +159,24 @@ private fun NoteCard(note: Note, onClick: () -> Unit) {
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                note.title.ifBlank { "Chưa có tiêu đề" },
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        Column(Modifier.padding(16.dp)) {
+            Text(note.title.ifBlank { "Chưa có tiêu đề" }, style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(6.dp))
-            Text(
-                note.content,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Text(note.content, style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            if (note.tags.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Text(note.tags.joinToString("  ") { "#${it.name}" },
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            }
             if (supportsImageAttachments && note.imagePath != null) {
                 Spacer(Modifier.height(10.dp))
                 ImagePreview(note.imagePath, Modifier.fillMaxWidth())
             }
             Spacer(Modifier.height(10.dp))
-            Text(
-                "Đã cập nhật",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-            )
+            Text("Đã cập nhật", style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary)
         }
     }
 }
@@ -190,19 +184,11 @@ private fun NoteCard(note: Note, onClick: () -> Unit) {
 @Composable
 private fun EmptyNotesState(query: String, onCreateNote: () -> Unit) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text(
-                if (query.isBlank()) "Chưa có ghi chú nào" else "Không tìm thấy ghi chú",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                if (query.isBlank()) "Bắt đầu lưu lại điều quan trọng của bạn." else "Thử từ khóa khác nhé.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(if (query.isBlank()) "Chưa có ghi chú nào" else "Không tìm thấy ghi chú",
+                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(if (query.isBlank()) "Bắt đầu lưu lại điều quan trọng của bạn." else "Thử từ khóa khác nhé.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (query.isBlank()) Button(onClick = onCreateNote) { Text("Tạo ghi chú đầu tiên") }
         }
     }
@@ -212,12 +198,15 @@ private fun EmptyNotesState(query: String, onCreateNote: () -> Unit) {
 @Composable
 private fun NoteEditorScreen(
     note: Note?,
+    availableTags: List<Tag>,
     onBack: () -> Unit,
-    onSave: (String, String, String?) -> Unit,
+    onSave: (String, String, String?, List<Tag>) -> Unit,
 ) {
     var title by remember(note?.id) { mutableStateOf(note?.title.orEmpty()) }
     var content by remember(note?.id) { mutableStateOf(note?.content.orEmpty()) }
     var imagePath by remember(note?.id) { mutableStateOf(note?.imagePath) }
+    var selectedTags by remember(note?.id) { mutableStateOf(note?.tags.orEmpty()) }
+    var showTagPicker by remember(note?.id) { mutableStateOf(false) }
 
     Scaffold(
         modifier = Modifier.safeContentPadding(),
@@ -227,46 +216,120 @@ private fun NoteEditorScreen(
                 navigationIcon = { TextButton(onClick = onBack) { Text("Quay lại") } },
                 actions = {
                     TextButton(
-                        onClick = { onSave(title.trim(), content.trim(), imagePath) },
+                        onClick = { onSave(title.trim(), content.trim(), imagePath, selectedTags) },
                         enabled = title.isNotBlank() || content.isNotBlank() || imagePath != null,
                     ) { Text("Lưu") }
                 },
             )
         },
     ) { padding ->
-        Column(
-            modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            OutlinedTextField(
-                value = title,
-                onValueChange = { title = it },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = { Text("Tiêu đề") },
-                placeholder = { Text("Ví dụ: Việc cần làm hôm nay") },
-            )
-            if (supportsImageAttachments) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            OutlinedTextField(value = title, onValueChange = { title = it }, modifier = Modifier.fillMaxWidth(),
+                singleLine = true, label = { Text("Tiêu đề") }, placeholder = { Text("Ví dụ: Việc cần làm hôm nay") })
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (supportsImageAttachments) {
                     ImagePickerButton(onImageSelected = { imagePath = it })
-                    if (imagePath != null) {
-                        TextButton(onClick = { imagePath = null }) { Text("Xóa ảnh") }
+                    if (imagePath != null) TextButton(onClick = { imagePath = null }) { Text("Xóa ảnh") }
+                }
+                Button(onClick = { showTagPicker = !showTagPicker }) { Text("Gắn thẻ") }
+            }
+            if (showTagPicker) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Chọn một hoặc nhiều thẻ", style = MaterialTheme.typography.labelLarge)
+                    if (availableTags.isEmpty()) Text("Chưa có thẻ. Hãy tạo thẻ ở màn hình quản lý.")
+                    availableTags.forEach { tag ->
+                        val selected = selectedTags.any { it.id == tag.id }
+                        TextButton(onClick = {
+                            selectedTags = if (selected) selectedTags.filterNot { it.id == tag.id }
+                            else selectedTags + tag
+                        }) { Text("${if (selected) "✓" else "○"} ${tag.name}") }
                     }
                 }
-                imagePath?.let { ImagePreview(it, Modifier.fillMaxWidth()) }
             }
-            OutlinedTextField(
-                value = content,
-                onValueChange = { content = it },
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                label = { Text("Nội dung") },
-                placeholder = { Text("Bắt đầu ghi chép...") },
-            )
-            Text(
-                "Bản nháp chỉ được lưu khi bạn nhấn Lưu.",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (supportsImageAttachments) imagePath?.let { ImagePreview(it, Modifier.fillMaxWidth()) }
+            if (selectedTags.isNotEmpty()) Text("Đã gắn: ${selectedTags.joinToString(", ") { it.name }}",
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            OutlinedTextField(value = content, onValueChange = { content = it }, modifier = Modifier.fillMaxWidth().weight(1f),
+                label = { Text("Nội dung") }, placeholder = { Text("Bắt đầu ghi chép...") })
+            Text("Bản nháp chỉ được lưu khi bạn nhấn Lưu.", style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TagManagementScreen(
+    tags: List<Tag>,
+    onBack: () -> Unit,
+    onSave: (Long?, String, String) -> Unit,
+    onDelete: (Tag) -> Unit,
+) {
+    var editingTag by remember { mutableStateOf<Tag?>(null) }
+    var showEditor by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("") }
+    var color by remember { mutableStateOf("#6750A4") }
+
+    fun openEditor(tag: Tag?) {
+        editingTag = tag
+        name = tag?.name.orEmpty()
+        color = tag?.color ?: "#6750A4"
+        showEditor = true
+    }
+
+    Scaffold(
+        modifier = Modifier.safeContentPadding(),
+        topBar = {
+            TopAppBar(title = { Text("Quản lý thẻ") }, navigationIcon = {
+                TextButton(onClick = onBack) { Text("Quay lại") }
+            }, actions = { TextButton(onClick = { openEditor(null) }) { Text("Thêm") } })
+        },
+    ) { padding ->
+        if (tags.isEmpty()) {
+            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Chưa có thẻ nào", style = MaterialTheme.typography.titleMedium)
+                    Button(onClick = { openEditor(null) }) { Text("Tạo thẻ đầu tiên") }
+                }
+            }
+        } else {
+            LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(tags, key = { it.id }) { tag ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(tag.name, fontWeight = FontWeight.SemiBold)
+                                Text(tag.color, style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            TextButton(onClick = { openEditor(tag) }) { Text("Sửa") }
+                            TextButton(onClick = { onDelete(tag) }) { Text("Xóa") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showEditor) {
+        AlertDialog(
+            onDismissRequest = { showEditor = false },
+            title = { Text(if (editingTag == null) "Thêm thẻ" else "Sửa thẻ") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Tên thẻ") }, singleLine = true)
+                    OutlinedTextField(value = color, onValueChange = { color = it }, label = { Text("Màu (#RRGGBB)") }, singleLine = true)
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = name.isNotBlank(), onClick = {
+                    onSave(editingTag?.id, name.trim(), color.trim())
+                    showEditor = false
+                }) { Text("Lưu") }
+            },
+            dismissButton = { TextButton(onClick = { showEditor = false }) { Text("Hủy") } },
+        )
     }
 }
