@@ -1,6 +1,7 @@
 package com.safenote.app
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -72,7 +73,10 @@ fun App(
                     onCreateNote = { screen = AppScreen.Editor(null) },
                     onOpenNote = { screen = AppScreen.Editor(it) },
                     onOpenTags = { screen = AppScreen.Tags },
-                    onOpenSettings = { screen = AppScreen.Settings }
+                    onOpenSettings = { screen = AppScreen.Settings },
+                    onDeleteNote = { note ->
+                        scope.launch { repository.deleteNote(note.id) }
+                    },
                 )
                 AppScreen.Tags -> TagManagementScreen(
                     tags = tags,
@@ -119,8 +123,10 @@ private fun NotesListScreen(
     onOpenNote: (Long) -> Unit,
     onOpenTags: () -> Unit,
     onOpenSettings: () -> Unit,
+    onDeleteNote: (Note) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
+    var noteToDelete by remember { mutableStateOf<Note?>(null) }
     val visibleNotes = notes.filter { note ->
         query.isBlank() || note.title.contains(query, ignoreCase = true) ||
             note.content.contains(query, ignoreCase = true) ||
@@ -167,36 +173,109 @@ private fun NotesListScreen(
             Spacer(Modifier.height(10.dp))
             if (visibleNotes.isEmpty()) EmptyNotesState(query, onCreateNote)
             else LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(visibleNotes, key = { it.id }) { note -> NoteCard(note) { onOpenNote(note.id) } }
+                items(visibleNotes, key = { it.id }) { note ->
+                    NoteCard(
+                        note = note,
+                        onClick = { onOpenNote(note.id) },
+                        onLongClick = { noteToDelete = note },
+                        onDeleteClick = { noteToDelete = note },
+                    )
+                }
             }
         }
     }
+
+    noteToDelete?.let { note ->
+        AlertDialog(
+            onDismissRequest = { noteToDelete = null },
+            title = { Text("Xóa ghi chú") },
+            text = { Text("Bạn có chắc muốn xóa ghi chú này không?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDeleteNote(note)
+                    noteToDelete = null
+                }) {
+                    Text("Xóa")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { noteToDelete = null }) {
+                    Text("Hủy")
+                }
+            },
+        )
+    }
+
 }
 
 @Composable
-private fun NoteCard(note: Note, onClick: () -> Unit) {
+private fun NoteCard(
+    note: Note,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onDeleteClick: () -> Unit,
+) {
     Card(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
-        Column(Modifier.padding(16.dp)) {
-            Text(note.title.ifBlank { "Chưa có tiêu đề" }, style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(6.dp))
-            Text(note.content, style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            if (note.tags.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
-                Text(note.tags.joinToString("  ") { "#${it.name}" },
-                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-            }
-            if (supportsImageAttachments && note.imagePath != null) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .combinedClickable(
+                        onClick = onClick,
+                        onLongClick = onLongClick,
+                    )
+                    .padding(16.dp),
+            ) {
+                Text(
+                    note.title.ifBlank { "Chưa có tiêu đề" },
+                    modifier = Modifier.padding(end = 52.dp),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    note.content,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (note.tags.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        note.tags.joinToString("  ") { "#${it.name}" },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                if (supportsImageAttachments && note.imagePath != null) {
+                    Spacer(Modifier.height(10.dp))
+                    ImagePreview(note.imagePath, Modifier.fillMaxWidth())
+                }
                 Spacer(Modifier.height(10.dp))
-                ImagePreview(note.imagePath, Modifier.fillMaxWidth())
+                Text(
+                    "Đã cập nhật",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
             }
-            Spacer(Modifier.height(10.dp))
-            Text("Đã cập nhật", style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary)
+
+            TextButton(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 4.dp, end = 8.dp),
+                onClick = onDeleteClick,
+            ) {
+                Text(
+                    "Xóa",
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
         }
     }
 }

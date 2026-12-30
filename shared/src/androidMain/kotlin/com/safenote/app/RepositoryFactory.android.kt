@@ -10,7 +10,10 @@ actual fun createNoteRepository(platformContext: Any?): SafeNoteRepository {
     val context = requireNotNull(platformContext as? Context) {
         "Android Context is required to create the Room database"
     }.applicationContext
-    return RoomNoteRepository(createSafeNoteDatabase(context))
+    return RoomNoteRepository(
+        createSafeNoteDatabase(context),
+        AndroidImageStore(context),
+    )
 }
 
 fun createSafeNoteDatabase(context: Context): SafeNoteDatabase {

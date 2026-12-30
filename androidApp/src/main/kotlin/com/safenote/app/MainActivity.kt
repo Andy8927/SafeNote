@@ -33,11 +33,11 @@ class MainActivity : ComponentActivity() {
             val database = remember {
                 createSafeNoteDatabase(this)
             }
-            val repository = remember {
-                RoomNoteRepository(database)
-            }
             val imageStore = remember {
                 AndroidImageStore(this)
+            }
+            val repository = remember {
+                RoomNoteRepository(database, imageStore)
             }
             val backupService = remember {
                 AndroidBackupService(

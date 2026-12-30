@@ -1,6 +1,7 @@
 package com.safenote.app.data.repository
 
 import com.safenote.app.Note
+import com.safenote.app.ImageStore
 import com.safenote.app.SafeNoteRepository
 import com.safenote.app.Tag
 import com.safenote.app.data.local.SafeNoteDatabase
@@ -14,6 +15,7 @@ import kotlinx.coroutines.flow.map
 
 class RoomNoteRepository(
     private val database: SafeNoteDatabase,
+    private val imageStore: ImageStore? = null,
 ) : SafeNoteRepository {
     private val noteDao = database.noteDao()
     private val tagDao = database.tagDao()
@@ -79,6 +81,14 @@ class RoomNoteRepository(
         noteDao.update(entity)
         replaceTags(id, tags)
         return entity.toDomain(tags)
+    }
+
+    override suspend fun deleteNote(id: Long) {
+        val existing = noteDao.getById(id) ?: return
+        noteDao.deleteById(id)
+        existing.imagePath?.let { path ->
+            imageStore?.delete(path)
+        }
     }
 
     override suspend fun createTag(name: String, color: String): Tag {
