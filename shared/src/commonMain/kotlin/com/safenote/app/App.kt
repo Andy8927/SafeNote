@@ -57,6 +57,7 @@ fun App(
     repository: SafeNoteRepository,
     appLockService: AppLockService,
     onBackup: () -> Unit = {},
+    onRestore: () -> Unit = {},
 ) {
     MaterialTheme {
         val notes by repository.observeAll().collectAsState(emptyList())
@@ -103,6 +104,7 @@ fun App(
                     onBack = { screen = AppScreen.Notes },
                     appLockService = appLockService,
                     onBackup = onBackup,
+                    onRestore = onRestore,
                 )
             }
         }
@@ -358,6 +360,7 @@ private fun SettingsScreen(
     onBack: () -> Unit,
     appLockService: AppLockService,
     onBackup: () -> Unit,
+    onRestore: () -> Unit,
 ) {
     val lockState = appLockService.getState()
     var lockEnabled by remember(lockState.lockEnabled) {
@@ -476,9 +479,7 @@ private fun SettingsScreen(
                 SettingsActionItem(
                     title = "Khôi phục dữ liệu",
                     description = "Chọn file sao lưu để thay toàn bộ dữ liệu",
-                    onClick = {
-                        // Chọn file -> kiểm tra -> xác nhận -> khôi phục
-                    },
+                    onClick = onRestore,
                 )
             }
         }

@@ -10,10 +10,14 @@ actual fun createNoteRepository(platformContext: Any?): SafeNoteRepository {
     val context = requireNotNull(platformContext as? Context) {
         "Android Context is required to create the Room database"
     }.applicationContext
-    val databaseFile = context.getDatabasePath("safenote.db")
-    val database = Room.databaseBuilder<SafeNoteDatabase>(
-        context = context,
+    return RoomNoteRepository(createSafeNoteDatabase(context))
+}
+
+fun createSafeNoteDatabase(context: Context): SafeNoteDatabase {
+    val appContext = context.applicationContext
+    val databaseFile = appContext.getDatabasePath("safenote.db")
+    return Room.databaseBuilder<SafeNoteDatabase>(
+        context = appContext,
         name = databaseFile.absolutePath,
     ).setDriver(BundledSQLiteDriver()).build()
-    return RoomNoteRepository(database)
 }

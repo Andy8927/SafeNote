@@ -13,11 +13,15 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.rememberCoroutineScope
+import com.safenote.app.data.repository.RoomNoteRepository
 import android.widget.Toast
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.launch
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -26,8 +30,11 @@ class MainActivity : ComponentActivity() {
 
         val appLockService = AndroidAppLockService(this)
         setContent {
+            val database = remember {
+                createSafeNoteDatabase(this)
+            }
             val repository = remember {
-                createNoteRepository(this)
+                RoomNoteRepository(database)
             }
             val imageStore = remember {
                 AndroidImageStore(this)
@@ -37,6 +44,7 @@ class MainActivity : ComponentActivity() {
                     context = this,
                     repository = repository,
                     imageStore = imageStore,
+                    database = database,
                 )
             }
             val backupFileName = remember {
@@ -47,6 +55,8 @@ class MainActivity : ComponentActivity() {
                 "safenote-backup-${formatter.format(Date())}.json"
             }
             val scope = rememberCoroutineScope()
+            var pendingRestoreUri by remember { mutableStateOf<String?>(null) }
+            var restorePreview by remember { mutableStateOf<BackupPreview?>(null) }
             val createBackupLauncher =
                 rememberLauncherForActivityResult(
                     ActivityResultContracts.CreateDocument("application/json"),
@@ -78,6 +88,27 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+            val openBackupLauncher =
+                rememberLauncherForActivityResult(
+                    ActivityResultContracts.OpenDocument(),
+                ) { uri ->
+                    if (uri == null) return@rememberLauncherForActivityResult
+
+                    scope.launch {
+                        try {
+                            val preview = backupService.inspect(uri.toString())
+                            pendingRestoreUri = uri.toString()
+                            restorePreview = preview
+                        } catch (error: Exception) {
+                            Toast.makeText(
+                                this@MainActivity,
+                                "Khôi phục thất bại: ${error.message}",
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        }
+                    }
+                }
+
             val state = appLockService.getState()
             var unlocked by remember {
                 mutableStateOf(!state.lockEnabled)
@@ -90,11 +121,68 @@ class MainActivity : ComponentActivity() {
                     onBackup = {
                         createBackupLauncher.launch(backupFileName)
                     },
+                    onRestore = {
+                        openBackupLauncher.launch(
+                            arrayOf("application/json"),
+                        )
+                    },
                 )
             } else {
                 PinLockScreen(
                     appLockService = appLockService,
                     onUnlocked = { unlocked = true },
+                )
+            }
+
+            val preview = restorePreview
+            if (preview != null) {
+                AlertDialog(
+                    onDismissRequest = {
+                        pendingRestoreUri = null
+                        restorePreview = null
+                    },
+                    title = { Text("Xác nhận khôi phục") },
+                    text = {
+                        Text(
+                            "File chứa ${preview.noteCount} ghi chú và ${preview.tagCount} thẻ.\n" +
+                                "Khôi phục sẽ thay toàn bộ dữ liệu hiện tại.",
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            val uri = pendingRestoreUri
+                            if (uri != null) {
+                                scope.launch {
+                                    try {
+                                        val restored = backupService.restore(uri)
+                                        Toast.makeText(
+                                            this@MainActivity,
+                                            "Đã khôi phục ${restored.noteCount} ghi chú",
+                                            Toast.LENGTH_LONG,
+                                        ).show()
+                                    } catch (error: Exception) {
+                                        Toast.makeText(
+                                            this@MainActivity,
+                                            "Khôi phục thất bại: ${error.message}",
+                                            Toast.LENGTH_LONG,
+                                        ).show()
+                                    }
+                                }
+                            }
+                            pendingRestoreUri = null
+                            restorePreview = null
+                        }) {
+                            Text("Xác nhận")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = {
+                            pendingRestoreUri = null
+                            restorePreview = null
+                        }) {
+                            Text("Hủy")
+                        }
+                    },
                 )
             }
         }
