@@ -2,7 +2,8 @@ package com.safenote.app
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 
 class SharedCommonTest {
 
@@ -12,7 +13,7 @@ class SharedCommonTest {
     }
 
     @Test
-    fun repositoryCreatesAndUpdatesNotes() {
+    fun repositoryCreatesAndUpdatesNotes() = runBlocking {
         val repository = InMemoryNoteRepository()
 
         val created = repository.create("Học Kotlin", "Ôn lại Compose Multiplatform")
@@ -22,6 +23,6 @@ class SharedCommonTest {
         val updated = repository.getById(created.id)
         assertEquals("Học Kotlin nâng cao", updated?.title)
         assertEquals("Ôn lại state và navigation", updated?.content)
-        assertTrue(repository.getAll().isNotEmpty())
+        assertEquals(1, repository.observeAll().first().size)
     }
 }

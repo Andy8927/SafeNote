@@ -25,6 +25,8 @@ class AndroidPlatform : Platform {
 
 actual fun getPlatform(): Platform = AndroidPlatform()
 
+actual fun nowMillis(): Long = System.currentTimeMillis()
+
 actual val supportsImageAttachments: Boolean = true
 
 @Composable

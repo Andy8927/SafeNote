@@ -1,10 +1,14 @@
 package com.safenote.app
 
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
 interface NoteRepository {
-    fun getAll(): List<Note>
-    fun getById(id: Long): Note?
-    fun create(title: String, content: String, imagePath: String? = null): Note
-    fun update(id: Long, title: String, content: String, imagePath: String? = null): Note?
+    fun observeAll(): Flow<List<Note>>
+    suspend fun getById(id: Long): Note?
+    suspend fun create(title: String, content: String, imagePath: String? = null): Note
+    suspend fun update(id: Long, title: String, content: String, imagePath: String? = null): Note?
 }
 
 /** Platform storage contract; Android will copy and resize the selected image here. */
@@ -17,13 +21,14 @@ interface ImageStore {
 /** Temporary adapter for the first UI slice; Room can implement NoteRepository later. */
 class InMemoryNoteRepository : NoteRepository {
     private val notes = mutableListOf<Note>()
+    private val notesState = MutableStateFlow<List<Note>>(emptyList())
     private var nextId = 1L
 
-    override fun getAll(): List<Note> = notes.sortedByDescending { it.updatedAt }
+    override fun observeAll(): Flow<List<Note>> = notesState.asStateFlow()
 
-    override fun getById(id: Long): Note? = notes.firstOrNull { it.id == id }
+    override suspend fun getById(id: Long): Note? = notes.firstOrNull { it.id == id }
 
-    override fun create(title: String, content: String, imagePath: String?): Note {
+    override suspend fun create(title: String, content: String, imagePath: String?): Note {
         val note = Note(
             id = nextId,
             title = title,
@@ -33,10 +38,11 @@ class InMemoryNoteRepository : NoteRepository {
             updatedAt = nextId++,
         )
         notes += note
+        publish()
         return note
     }
 
-    override fun update(id: Long, title: String, content: String, imagePath: String?): Note? {
+    override suspend fun update(id: Long, title: String, content: String, imagePath: String?): Note? {
         val index = notes.indexOfFirst { it.id == id }
         if (index == -1) return null
         return Note(
@@ -46,6 +52,13 @@ class InMemoryNoteRepository : NoteRepository {
             imagePath = imagePath,
             createdAt = notes[index].createdAt,
             updatedAt = nextId++,
-        ).also { notes[index] = it }
+        ).also {
+            notes[index] = it
+            publish()
+        }
+    }
+
+    private fun publish() {
+        notesState.value = notes.sortedByDescending { it.updatedAt }
     }
 }
