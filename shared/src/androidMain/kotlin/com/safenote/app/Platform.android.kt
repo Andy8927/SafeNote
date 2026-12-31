@@ -3,6 +3,7 @@ package com.safenote.app
 import android.os.Build
 import android.net.Uri
 import android.widget.ImageView
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,6 +25,11 @@ class AndroidPlatform : Platform {
 }
 
 actual fun getPlatform(): Platform = AndroidPlatform()
+
+@Composable
+actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
+    BackHandler(enabled = enabled, onBack = onBack)
+}
 
 actual fun nowMillis(): Long = System.currentTimeMillis()
 
@@ -56,7 +62,7 @@ actual fun ImagePreview(source: String, modifier: Modifier) {
         if (source.startsWith("/")) Uri.fromFile(File(source)) else Uri.parse(source)
     }
     AndroidView(
-        modifier = modifier.fillMaxWidth().height(180.dp),
+        modifier = modifier,
         factory = { context ->
             ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         },

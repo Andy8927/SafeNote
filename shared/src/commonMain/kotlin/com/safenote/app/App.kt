@@ -2,7 +2,6 @@ package com.safenote.app
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,10 +10,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeContentPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -24,10 +26,10 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -39,8 +41,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
@@ -54,7 +57,6 @@ private sealed interface AppScreen {
 }
 
 @Composable
-@Preview
 fun App(
     repository: SafeNoteRepository,
     appLockService: AppLockService,
@@ -67,7 +69,7 @@ fun App(
         var screen by remember { mutableStateOf<AppScreen>(AppScreen.Notes) }
         val scope = rememberCoroutineScope()
 
-        BackHandler(enabled = screen != AppScreen.Notes) {
+        PlatformBackHandler(enabled = screen != AppScreen.Notes) {
             screen = AppScreen.Notes
         }
 
@@ -260,7 +262,7 @@ private fun NoteCard(
                 }
                 if (supportsImageAttachments && note.imagePath != null) {
                     Spacer(Modifier.height(10.dp))
-                    ImagePreview(note.imagePath, Modifier.fillMaxWidth())
+                    ImageAttachmentPreview(note.imagePath)
                 }
                 Spacer(Modifier.height(10.dp))
                 Text(
@@ -280,6 +282,36 @@ private fun NoteCard(
                     "Xóa",
                     color = MaterialTheme.colorScheme.error,
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ImageAttachmentPreview(source: String) {
+    var showFullScreen by remember(source) { mutableStateOf(false) }
+
+    ImagePreview(
+        source = source,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(140.dp)
+            .clickable { showFullScreen = true },
+    )
+
+    if (showFullScreen) {
+        Dialog(
+            onDismissRequest = { showFullScreen = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Surface(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+                Box(Modifier.fillMaxSize()) {
+                    ImagePreview(source, Modifier.fillMaxSize())
+                    TextButton(
+                        modifier = Modifier.align(Alignment.TopEnd),
+                        onClick = { showFullScreen = false },
+                    ) { Text("X") }
+                }
             }
         }
     }
@@ -309,6 +341,7 @@ private fun NoteEditorScreen(
     var title by remember(note?.id) { mutableStateOf(note?.title.orEmpty()) }
     var content by remember(note?.id) { mutableStateOf(note?.content.orEmpty()) }
     var imagePath by remember(note?.id) { mutableStateOf(note?.imagePath) }
+    var showImage by remember(note?.id) { mutableStateOf(true) }
     var selectedTags by remember(note?.id) { mutableStateOf(note?.tags.orEmpty()) }
     var showTagPicker by remember(note?.id) { mutableStateOf(false) }
 
@@ -327,14 +360,28 @@ private fun NoteEditorScreen(
             )
         },
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
             OutlinedTextField(value = title, onValueChange = { title = it }, modifier = Modifier.fillMaxWidth(),
                 singleLine = true, label = { Text("Tiêu đề") }, placeholder = { Text("Ví dụ: Việc cần làm hôm nay") })
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (supportsImageAttachments) {
-                    ImagePickerButton(onImageSelected = { imagePath = it })
-                    if (imagePath != null) TextButton(onClick = { imagePath = null }) { Text("Xóa ảnh") }
+                    ImagePickerButton(onImageSelected = {
+                        imagePath = it
+                        showImage = true
+                    })
+                    if (imagePath != null) {
+                        TextButton(onClick = { showImage = !showImage }) {
+                            Text(if (showImage) "Ẩn ảnh" else "Hiện ảnh")
+                        }
+                        TextButton(onClick = { imagePath = null }) { Text("Xóa ảnh") }
+                    }
                 }
                 Button(onClick = { showTagPicker = !showTagPicker }) { Text("Gắn thẻ") }
             }
@@ -351,10 +398,12 @@ private fun NoteEditorScreen(
                     }
                 }
             }
-            if (supportsImageAttachments) imagePath?.let { ImagePreview(it, Modifier.fillMaxWidth()) }
+            if (supportsImageAttachments && showImage) {
+                imagePath?.let { ImageAttachmentPreview(it) }
+            }
             if (selectedTags.isNotEmpty()) Text("Đã gắn: ${selectedTags.joinToString(", ") { it.name }}",
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-            OutlinedTextField(value = content, onValueChange = { content = it }, modifier = Modifier.fillMaxWidth().weight(1f),
+            OutlinedTextField(value = content, onValueChange = { content = it }, modifier = Modifier.fillMaxWidth().heightIn(min = 260.dp),
                 label = { Text("Nội dung") }, placeholder = { Text("Bắt đầu ghi chép...") })
             Text("Bản nháp chỉ được lưu khi bạn nhấn Lưu.", style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
