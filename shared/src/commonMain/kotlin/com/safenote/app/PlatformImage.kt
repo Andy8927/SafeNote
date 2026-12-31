@@ -6,7 +6,10 @@ import androidx.compose.ui.Modifier
 expect val supportsImageAttachments: Boolean
 
 @Composable
-expect fun ImagePickerButton(onImageSelected: (String) -> Unit)
+expect fun ImagePickerButton(
+    onImageSelected: (String) -> Unit,
+    content: @Composable () -> Unit,
+)
 
 @Composable
 expect fun ImagePreview(source: String, modifier: Modifier = Modifier)
