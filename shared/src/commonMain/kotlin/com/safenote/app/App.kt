@@ -36,6 +36,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -51,6 +52,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -88,7 +90,8 @@ private sealed interface AppScreen {
     data object Notes : AppScreen
     data class Editor(val noteId: Long?) : AppScreen
     data object Tags : AppScreen
-    data object Settings: AppScreen
+    data object Settings : AppScreen
+    data object Trash : AppScreen
 }
 
 private fun tagColor(value: String): Color {
@@ -134,12 +137,17 @@ fun App(
 ) {
     MaterialTheme {
         val notes by repository.observeAll().collectAsState(emptyList())
+        val trashedNotes by repository.observeTrash().collectAsState(emptyList())
         val tags by repository.observeTags().collectAsState(emptyList())
         var screen by remember { mutableStateOf<AppScreen>(AppScreen.Notes) }
         val scope = rememberCoroutineScope()
 
+        LaunchedEffect(repository) {
+            repository.purgeExpiredTrash()
+        }
+
         PlatformBackHandler(enabled = screen != AppScreen.Notes) {
-            screen = AppScreen.Notes
+            screen = if (screen == AppScreen.Trash) AppScreen.Settings else AppScreen.Notes
         }
 
         Surface(modifier = Modifier.fillMaxSize()) {
@@ -190,6 +198,26 @@ fun App(
                     appLockService = appLockService,
                     onBackup = onBackup,
                     onRestore = onRestore,
+                    onOpenTrash = { screen = AppScreen.Trash },
+                )
+                AppScreen.Trash -> TrashScreen(
+                    trashedNotes = trashedNotes,
+                    onBack = { screen = AppScreen.Settings },
+                    onPurgeExpired = {
+                        scope.launch { repository.purgeExpiredTrash() }
+                    },
+                    onRestoreNote = { note ->
+                        scope.launch { repository.restoreNote(note.id) }
+                    },
+                    onRestoreManyNotes = { ids ->
+                        scope.launch { repository.restoreManyNotes(ids) }
+                    },
+                    onDeletePermanently = { note ->
+                        scope.launch { repository.deleteNotePermanently(note.id) }
+                    },
+                    onDeleteManyPermanently = { ids ->
+                        scope.launch { repository.deleteManyNotesPermanently(ids) }
+                    },
                 )
             }
         }
@@ -342,7 +370,7 @@ private fun NotesListScreen(
         AlertDialog(
             onDismissRequest = { noteToDelete = null },
             title = { Text("Xóa ghi chú") },
-            text = { Text("Bạn có chắc muốn xóa ghi chú này không?") },
+            text = { Text("Chuyển ghi chú này vào thùng rác? Ghi chú sẽ tự động xóa vĩnh viễn sau 30 ngày.") },
             confirmButton = {
                 TextButton(onClick = {
                     onDeleteNote(note)
@@ -363,7 +391,7 @@ private fun NotesListScreen(
         AlertDialog(
             onDismissRequest = { showDeleteManyDialog = false },
             title = { Text("Xóa ghi chú") },
-            text = { Text("Xóa ${selectedIds.size} ghi chú đã chọn?") },
+            text = { Text("Chuyển ${selectedIds.size} ghi chú đã chọn vào thùng rác? Ghi chú sẽ tự động xóa vĩnh viễn sau 30 ngày.") },
             confirmButton = {
                 TextButton(onClick = {
                     onDeleteManyNotes(selectedIds)
@@ -489,19 +517,6 @@ private fun NoteCard(
                             fontWeight = FontWeight.Bold,
                         )
                     }
-                }
-            } else {
-                IconButton(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 4.dp, end = 8.dp),
-                    onClick = onDeleteClick,
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Delete,
-                        contentDescription = "Xóa ghi chú",
-                        tint = MaterialTheme.colorScheme.error,
-                    )
                 }
             }
         }
@@ -1149,6 +1164,7 @@ private fun SettingsScreen(
     appLockService: AppLockService,
     onBackup: () -> Unit,
     onRestore: () -> Unit,
+    onOpenTrash: () -> Unit,
 ) {
     val lockState = appLockService.getState()
     var lockEnabled by remember(lockState.lockEnabled) {
@@ -1285,6 +1301,14 @@ private fun SettingsScreen(
                     title = "Khôi phục dữ liệu",
                     description = "Chọn file sao lưu để thay toàn bộ dữ liệu",
                     onClick = onRestore,
+                )
+            }
+
+            item {
+                SettingsActionItem(
+                    title = "Thùng rác",
+                    description = "Xem ghi chú đã xóa (tự xóa sau 30 ngày)",
+                    onClick = onOpenTrash,
                 )
             }
         }
@@ -1823,3 +1847,386 @@ fun PinLockScreen(
         }
     }
 }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TrashScreen(
+    trashedNotes: List<Note>,
+    onBack: () -> Unit,
+    onPurgeExpired: () -> Unit,
+    onRestoreNote: (Note) -> Unit,
+    onRestoreManyNotes: (Set<Long>) -> Unit,
+    onDeletePermanently: (Note) -> Unit,
+    onDeleteManyPermanently: (Set<Long>) -> Unit,
+) {
+    var selectedIds by remember { mutableStateOf(emptySet<Long>()) }
+    var isSelectionMode by remember { mutableStateOf(false) }
+    var noteActionTarget by remember { mutableStateOf<Note?>(null) }
+    var noteToDeletePermanently by remember { mutableStateOf<Note?>(null) }
+    var showDeleteSelectedDialog by remember { mutableStateOf(false) }
+    var showEmptyTrashDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        onPurgeExpired()
+    }
+
+    LaunchedEffect(trashedNotes) {
+        val validIds = trashedNotes.map { it.id }.toSet()
+        selectedIds = selectedIds.intersect(validIds)
+        if (selectedIds.isEmpty()) isSelectionMode = false
+    }
+
+    PlatformBackHandler(enabled = isSelectionMode) {
+        selectedIds = emptySet()
+        isSelectionMode = false
+    }
+
+    Scaffold(
+        modifier = Modifier.safeContentPadding(),
+        topBar = {
+            CenterAlignedTopAppBar(
+                title = {
+                    Text(
+                        if (isSelectionMode) "Đã chọn ${selectedIds.size}" else "Thùng rác",
+                        fontWeight = FontWeight.Bold,
+                    )
+                },
+                navigationIcon = {
+                    if (!isSelectionMode) {
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                                contentDescription = "Quay lại",
+                                modifier = Modifier.size(32.dp),
+                            )
+                        }
+                    }
+                },
+                actions = {
+                    if (isSelectionMode) {
+                        TextButton(onClick = {
+                            selectedIds = emptySet()
+                            isSelectionMode = false
+                        }) {
+                            Text(
+                                "Hủy",
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                        }
+                    } else if (trashedNotes.isNotEmpty()) {
+                        TextButton(onClick = { showEmptyTrashDialog = true }) {
+                            Text(
+                                "Làm trống",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Color.Black,
+                            )
+                        }
+                    }
+                },
+            )
+        },
+        bottomBar = {
+            if (isSelectionMode) {
+                Surface(
+                    tonalElevation = 3.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Button(
+                            modifier = Modifier.weight(1f),
+                            enabled = selectedIds.isNotEmpty(),
+                            onClick = {
+                                onRestoreManyNotes(selectedIds)
+                                selectedIds = emptySet()
+                                isSelectionMode = false
+                            },
+                        ) {
+                            Text("Khôi phục")
+                        }
+                        Button(
+                            modifier = Modifier.weight(1f),
+                            enabled = selectedIds.isNotEmpty(),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.error,
+                                contentColor = MaterialTheme.colorScheme.onError,
+                            ),
+                            onClick = { showDeleteSelectedDialog = true },
+                        ) {
+                            Text("Xóa")
+                        }
+                    }
+                }
+            }
+        },
+    ) { padding ->
+        if (trashedNotes.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .padding(horizontal = 24.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "Thùng rác trống",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        "Ghi chú đã xóa sẽ tự động xóa vĩnh viễn sau 30 ngày.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .padding(horizontal = 20.dp),
+            ) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(trashedNotes, key = { it.id }) { note ->
+                        TrashNoteCard(
+                            note = note,
+                            isSelected = note.id in selectedIds,
+                            isSelectionMode = isSelectionMode,
+                            onClick = {
+                                if (isSelectionMode) {
+                                    val updated = if (note.id in selectedIds) {
+                                        selectedIds - note.id
+                                    } else {
+                                        selectedIds + note.id
+                                    }
+                                    selectedIds = updated
+                                    if (updated.isEmpty()) isSelectionMode = false
+                                } else {
+                                    noteActionTarget = note
+                                }
+                            },
+                            onLongClick = {
+                                isSelectionMode = true
+                                selectedIds = setOf(note.id)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    noteActionTarget?.let { note ->
+        AlertDialog(
+            onDismissRequest = { noteActionTarget = null },
+            title = { Text(note.title.ifBlank { "Chưa có tiêu đề" }) },
+            text = { Text("Bạn muốn khôi phục hay xóa vĩnh viễn ghi chú này?") },
+            confirmButton = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
+                ) {
+                    TextButton(onClick = {
+                        onRestoreNote(note)
+                        noteActionTarget = null
+                    }) {
+                        Text("Khôi phục")
+                    }
+                    TextButton(onClick = {
+                        noteActionTarget = null
+                        noteToDeletePermanently = note
+                    }) {
+                        Text(
+                            "Xóa vĩnh viễn",
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            },
+        )
+    }
+
+    noteToDeletePermanently?.let { note ->
+        AlertDialog(
+            onDismissRequest = { noteToDeletePermanently = null },
+            title = { Text("Xóa vĩnh viễn") },
+            text = { Text("Ghi chú sẽ bị xóa vĩnh viễn và không thể khôi phục.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDeletePermanently(note)
+                    noteToDeletePermanently = null
+                }) {
+                    Text("Xóa", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { noteToDeletePermanently = null }) {
+                    Text("Hủy")
+                }
+            },
+        )
+    }
+
+    if (showDeleteSelectedDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteSelectedDialog = false },
+            title = { Text("Xóa vĩnh viễn") },
+            text = { Text("Xóa vĩnh viễn ${selectedIds.size} ghi chú đã chọn? Hành động này không thể hoàn tác.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDeleteManyPermanently(selectedIds)
+                    selectedIds = emptySet()
+                    isSelectionMode = false
+                    showDeleteSelectedDialog = false
+                }) {
+                    Text("Xóa", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteSelectedDialog = false }) {
+                    Text("Hủy")
+                }
+            },
+        )
+    }
+
+    if (showEmptyTrashDialog) {
+        AlertDialog(
+            onDismissRequest = { showEmptyTrashDialog = false },
+            title = { Text("Làm trống thùng rác") },
+            text = { Text("Xóa vĩnh viễn toàn bộ ${trashedNotes.size} ghi chú trong thùng rác? Hành động này không thể hoàn tác.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDeleteManyPermanently(trashedNotes.map { it.id }.toSet())
+                    selectedIds = emptySet()
+                    isSelectionMode = false
+                    showEmptyTrashDialog = false
+                }) {
+                    Text("Xóa tất cả", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEmptyTrashDialog = false }) {
+                    Text("Hủy")
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun TrashNoteCard(
+    note: Note,
+    isSelected: Boolean,
+    isSelectionMode: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(
+                width = if (isSelected) 2.dp else 0.dp,
+                color = if (isSelected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    Color.Transparent
+                },
+                shape = RoundedCornerShape(12.dp),
+            ),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .combinedClickable(
+                        onClick = onClick,
+                        onLongClick = onLongClick,
+                    )
+                    .padding(16.dp),
+            ) {
+                if (note.tags.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(end = 52.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        note.tags.forEach { tag -> TagChip(tag) }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+                Text(
+                    note.title.ifBlank { "Chưa có tiêu đề" },
+                    modifier = Modifier.padding(end = if (isSelectionMode) 40.dp else 0.dp),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    note.content,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (supportsImageAttachments && note.imagePath != null && note.showImage) {
+                    Spacer(Modifier.height(10.dp))
+                    ImageAttachmentPreview(note.imagePath)
+                }
+            }
+
+            if (isSelectionMode) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 12.dp, end = 12.dp)
+                        .width(28.dp)
+                        .height(28.dp)
+                        .border(
+                            width = 2.dp,
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.outline
+                            },
+                            shape = RoundedCornerShape(50),
+                        )
+                        .background(
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                Color.Transparent
+                            },
+                            shape = RoundedCornerShape(50),
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (isSelected) {
+                        Text(
+                            "✓",
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+

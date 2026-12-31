@@ -3,6 +3,7 @@ package com.safenote.app.data.repository
 import com.safenote.app.Note
 import com.safenote.app.ImageStore
 import com.safenote.app.SafeNoteRepository
+import com.safenote.app.TRASH_RETENTION_MILLIS
 import com.safenote.app.Tag
 import com.safenote.app.data.local.SafeNoteDatabase
 import com.safenote.app.data.local.entity.NoteEntity
@@ -21,8 +22,12 @@ class RoomNoteRepository(
     private val tagDao = database.tagDao()
     private val noteTagDao = database.noteTagDao()
 
-    override fun observeAll(): Flow<List<Note>> = combine(
-        noteDao.observeAll(),
+    override fun observeAll(): Flow<List<Note>> = observeNotes(noteDao.observeAll())
+
+    override fun observeTrash(): Flow<List<Note>> = observeNotes(noteDao.observeTrash())
+
+    private fun observeNotes(source: Flow<List<NoteEntity>>): Flow<List<Note>> = combine(
+        source,
         tagDao.observeAll(),
         noteTagDao.observeAll(),
     ) { noteEntities, tagEntities, links ->
@@ -91,6 +96,27 @@ class RoomNoteRepository(
     }
 
     override suspend fun deleteNote(id: Long) {
+        noteDao.updateDeletedAt(id, nowMillis())
+    }
+
+    override suspend fun deleteManyNotes(ids: Set<Long>) {
+        val now = nowMillis()
+        ids.forEach { id ->
+            noteDao.updateDeletedAt(id, now)
+        }
+    }
+
+    override suspend fun restoreNote(id: Long) {
+        noteDao.updateDeletedAt(id, null)
+    }
+
+    override suspend fun restoreManyNotes(ids: Set<Long>) {
+        ids.forEach { id ->
+            noteDao.updateDeletedAt(id, null)
+        }
+    }
+
+    override suspend fun deleteNotePermanently(id: Long) {
         val existing = noteDao.getById(id) ?: return
         noteDao.deleteById(id)
         existing.imagePath?.let { path ->
@@ -98,10 +124,21 @@ class RoomNoteRepository(
         }
     }
 
-    override suspend fun deleteManyNotes(ids: Set<Long>) {
+    override suspend fun deleteManyNotesPermanently(ids: Set<Long>) {
         ids.forEach { id ->
-            deleteNote(id)
+            deleteNotePermanently(id)
         }
+    }
+
+    override suspend fun purgeExpiredTrash(now: Long): Int {
+        val expired = noteDao.getExpiredTrash(now - TRASH_RETENTION_MILLIS)
+        expired.forEach { entity ->
+            noteDao.deleteById(entity.id)
+            entity.imagePath?.let { path ->
+                imageStore?.delete(path)
+            }
+        }
+        return expired.size
     }
 
     override suspend fun createTag(name: String, color: String): Tag {
@@ -144,6 +181,7 @@ private fun NoteEntity.toDomain(tags: List<Tag>) = Note(
     updatedAt = updatedAt,
     tags = tags,
     showImage = showImage,
+    deletedAt = deletedAt,
 )
 
 private fun TagEntity.toDomain() = Tag(id = id, name = name, color = color)

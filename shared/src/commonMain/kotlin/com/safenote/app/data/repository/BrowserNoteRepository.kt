@@ -2,6 +2,7 @@ package com.safenote.app.data.repository
 
 import com.safenote.app.Note
 import com.safenote.app.SafeNoteRepository
+import com.safenote.app.TRASH_RETENTION_MILLIS
 import com.safenote.app.Tag
 import com.safenote.app.loadBrowserNotes
 import com.safenote.app.loadBrowserTags
@@ -11,6 +12,7 @@ import com.safenote.app.persistBrowserTags
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 
 class BrowserNoteRepository : SafeNoteRepository {
     private val notes = MutableStateFlow(loadBrowserNotes())
@@ -18,7 +20,14 @@ class BrowserNoteRepository : SafeNoteRepository {
     private var nextId = (notes.value.maxOfOrNull { it.id } ?: 0) + 1
     private var nextTagId = (tags.value.maxOfOrNull { it.id } ?: 0) + 1
 
-    override fun observeAll(): Flow<List<Note>> = notes.asStateFlow()
+    override fun observeAll(): Flow<List<Note>> = notes.map { list ->
+        list.filter { it.deletedAt == null }.sortedByDescending { it.updatedAt }
+    }
+
+    override fun observeTrash(): Flow<List<Note>> = notes.map { list ->
+        list.filter { it.deletedAt != null }.sortedByDescending { it.deletedAt }
+    }
+
     override fun observeTags(): Flow<List<Tag>> = tags.asStateFlow()
 
     override suspend fun getById(id: Long): Note? = notes.value.firstOrNull { it.id == id }
@@ -58,11 +67,37 @@ class BrowserNoteRepository : SafeNoteRepository {
     }
 
     override suspend fun deleteNote(id: Long) {
-        publish(notes.value.filterNot { it.id == id })
+        val now = nowMillis()
+        publish(notes.value.map { if (it.id == id) it.copy(deletedAt = now) else it })
     }
 
     override suspend fun deleteManyNotes(ids: Set<Long>) {
+        val now = nowMillis()
+        publish(notes.value.map { if (it.id in ids) it.copy(deletedAt = now) else it })
+    }
+
+    override suspend fun restoreNote(id: Long) {
+        publish(notes.value.map { if (it.id == id) it.copy(deletedAt = null) else it })
+    }
+
+    override suspend fun restoreManyNotes(ids: Set<Long>) {
+        publish(notes.value.map { if (it.id in ids) it.copy(deletedAt = null) else it })
+    }
+
+    override suspend fun deleteNotePermanently(id: Long) {
+        publish(notes.value.filterNot { it.id == id })
+    }
+
+    override suspend fun deleteManyNotesPermanently(ids: Set<Long>) {
         publish(notes.value.filterNot { it.id in ids })
+    }
+
+    override suspend fun purgeExpiredTrash(now: Long): Int {
+        val cutoff = now - TRASH_RETENTION_MILLIS
+        val remaining = notes.value.filterNot { it.deletedAt != null && it.deletedAt <= cutoff }
+        val removed = notes.value.size - remaining.size
+        if (removed > 0) publish(remaining)
+        return removed
     }
 
     private fun publish(updated: List<Note>) {

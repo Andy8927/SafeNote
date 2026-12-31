@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.asStateFlow
 
 interface NoteRepository {
     fun observeAll(): Flow<List<Note>>
+    fun observeTrash(): Flow<List<Note>>
     suspend fun getById(id: Long): Note?
     suspend fun create(title: String, content: String, imagePath: String? = null, tags: List<Tag> = emptyList(), showImage: Boolean = true): Note
     suspend fun update(
@@ -18,6 +19,11 @@ interface NoteRepository {
     ): Note?
     suspend fun deleteNote(id: Long)
     suspend fun deleteManyNotes(ids: Set<Long>)
+    suspend fun restoreNote(id: Long)
+    suspend fun restoreManyNotes(ids: Set<Long>)
+    suspend fun deleteNotePermanently(id: Long)
+    suspend fun deleteManyNotesPermanently(ids: Set<Long>)
+    suspend fun purgeExpiredTrash(now: Long = nowMillis()): Int
 }
 
 interface TagRepository {
@@ -40,11 +46,13 @@ class InMemoryNoteRepository : SafeNoteRepository {
     private val notes = mutableListOf<Note>()
     private val tags = mutableListOf<Tag>()
     private val notesState = MutableStateFlow<List<Note>>(emptyList())
+    private val trashState = MutableStateFlow<List<Note>>(emptyList())
     private val tagsState = MutableStateFlow<List<Tag>>(emptyList())
     private var nextNoteId = 1L
     private var nextTagId = 1L
 
     override fun observeAll(): Flow<List<Note>> = notesState.asStateFlow()
+    override fun observeTrash(): Flow<List<Note>> = trashState.asStateFlow()
     override fun observeTags(): Flow<List<Tag>> = tagsState.asStateFlow()
 
     override suspend fun getById(id: Long): Note? = notes.firstOrNull { it.id == id }
@@ -87,14 +95,55 @@ class InMemoryNoteRepository : SafeNoteRepository {
     }
 
     override suspend fun deleteNote(id: Long) {
-        val removed = notes.firstOrNull { it.id == id } ?: return
-        notes.removeAll { it.id == id }
+        val index = notes.indexOfFirst { it.id == id }
+        if (index == -1) return
+        notes[index] = notes[index].copy(deletedAt = nowMillis())
         publishNotes()
     }
 
     override suspend fun deleteManyNotes(ids: Set<Long>) {
+        val now = nowMillis()
+        for (i in notes.indices) {
+            if (notes[i].id in ids) {
+                notes[i] = notes[i].copy(deletedAt = now)
+            }
+        }
+        publishNotes()
+    }
+
+    override suspend fun restoreNote(id: Long) {
+        val index = notes.indexOfFirst { it.id == id }
+        if (index == -1) return
+        notes[index] = notes[index].copy(deletedAt = null)
+        publishNotes()
+    }
+
+    override suspend fun restoreManyNotes(ids: Set<Long>) {
+        for (i in notes.indices) {
+            if (notes[i].id in ids) {
+                notes[i] = notes[i].copy(deletedAt = null)
+            }
+        }
+        publishNotes()
+    }
+
+    override suspend fun deleteNotePermanently(id: Long) {
+        notes.removeAll { it.id == id }
+        publishNotes()
+    }
+
+    override suspend fun deleteManyNotesPermanently(ids: Set<Long>) {
         notes.removeAll { it.id in ids }
         publishNotes()
+    }
+
+    override suspend fun purgeExpiredTrash(now: Long): Int {
+        val cutoff = now - TRASH_RETENTION_MILLIS
+        val before = notes.size
+        notes.removeAll { it.deletedAt != null && it.deletedAt <= cutoff }
+        val removed = before - notes.size
+        if (removed > 0) publishNotes()
+        return removed
     }
 
     override suspend fun createTag(name: String, color: String): Tag {
@@ -134,7 +183,12 @@ class InMemoryNoteRepository : SafeNoteRepository {
     }
 
     private fun publishNotes() {
-        notesState.value = notes.sortedByDescending { it.updatedAt }
+        notesState.value = notes
+            .filter { it.deletedAt == null }
+            .sortedByDescending { it.updatedAt }
+        trashState.value = notes
+            .filter { it.deletedAt != null }
+            .sortedByDescending { it.deletedAt }
     }
 
     private fun publishTags() {
