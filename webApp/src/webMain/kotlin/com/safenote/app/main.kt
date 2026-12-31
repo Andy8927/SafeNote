@@ -1,14 +1,40 @@
 package com.safenote.app
 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.window.ComposeViewport
 import web.storage.localStorage
 
 fun main() {
     ComposeViewport {
-        App(
-            repository = createNoteRepository(null),
-            appLockService = WebAppLockService(),
-        )
+        WebAppRoot()
+    }
+}
+
+@Composable
+private fun WebAppRoot() {
+    val appLockService = remember { WebAppLockService() }
+    val repository = remember { createNoteRepository(null) }
+    val initialState = remember { appLockService.getState() }
+    var unlocked by remember { mutableStateOf(!initialState.lockEnabled) }
+
+    MaterialTheme {
+        if (unlocked) {
+            App(
+                repository = repository,
+                appLockService = appLockService,
+            )
+        } else {
+            PinLockScreen(
+                appLockService = appLockService,
+                onUnlocked = { unlocked = true },
+                onBiometricUnlock = {},
+            )
+        }
     }
 }
 
