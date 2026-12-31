@@ -37,7 +37,10 @@ actual fun nowMillis(): Long = jsDateNow().toLong()
 actual val supportsImageAttachments: Boolean = true
 
 @Composable
-actual fun ImagePickerButton(onImageSelected: (String) -> Unit) {
+actual fun ImagePickerButton(
+    onImageSelected: (String) -> Unit,
+    content: @Composable () -> Unit,
+) {
     Button(
         onClick = {
             val input = document.createElement("input") as HTMLInputElement
@@ -56,9 +59,7 @@ actual fun ImagePickerButton(onImageSelected: (String) -> Unit) {
             }
             input.click()
         },
-    ) {
-        Text("Chọn ảnh")
-    }
+    ) { content() }
 }
 
 @OptIn(ExperimentalEncodingApi::class)

@@ -3,6 +3,7 @@ package com.safenote.app
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.Canvas
@@ -67,12 +68,46 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import org.jetbrains.compose.resources.painterResource
+import safenote.shared.generated.resources.Res
+import safenote.shared.generated.resources.arrow_back
+import safenote.shared.generated.resources.check
+import safenote.shared.generated.resources.image
+import safenote.shared.generated.resources.label
+import safenote.shared.generated.resources.settings
 
 private sealed interface AppScreen {
     data object Notes : AppScreen
     data class Editor(val noteId: Long?) : AppScreen
     data object Tags : AppScreen
     data object Settings: AppScreen
+}
+
+private fun tagColor(value: String): Color {
+    val hex = value.removePrefix("#").let { if (it.length == 6) it else "6750A4" }
+    val rgb = hex.toLongOrNull(16) ?: 0x6750A4
+    return Color(
+        red = ((rgb shr 16) and 0xFF) / 255f,
+        green = ((rgb shr 8) and 0xFF) / 255f,
+        blue = (rgb and 0xFF) / 255f,
+    )
+}
+
+@Composable
+private fun TagChip(tag: Tag) {
+    val color = tagColor(tag.color)
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = color.copy(alpha = 0.16f),
+        border = BorderStroke(1.dp, color),
+    ) {
+        Text(
+            text = "#${tag.name}",
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.labelMedium,
+            color = color,
+        )
+    }
 }
 
 @Composable
@@ -216,19 +251,11 @@ private fun NotesListScreen(
                             }
                         }
                     } else {
-                        TextButton(onClick = onOpenTags) {
-                            Text(
-                                "☰",
-                                style = MaterialTheme.typography.headlineSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
+                        IconButton(onClick = onOpenTags) {
+                            Icon(painterResource(Res.drawable.label), contentDescription = "Quản lý thẻ")
                         }
-                        TextButton(onClick = onOpenSettings) {
-                            Text(
-                                "⚙",
-                                style = MaterialTheme.typography.headlineSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
+                        IconButton(onClick = onOpenSettings) {
+                            Icon(painterResource(Res.drawable.settings), contentDescription = "Cài đặt")
                         }
                     }
                 },
@@ -372,15 +399,9 @@ private fun NoteCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(end = 52.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        note.tags.forEach { tag ->
-                            Text(
-                                "#${tag.name}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = parseHexColor(tag.color),
-                            )
-                        }
+                        note.tags.forEach { tag -> TagChip(tag) }
                     }
                     Spacer(Modifier.height(8.dp))
                 }
@@ -736,11 +757,8 @@ private fun NoteEditorScreen(
                     Text(if (note == null) "Ghi chú mới" else "Chỉnh sửa ghi chú")
                 },
                 navigationIcon = {
-                    TextButton(onClick = onBack) {
-                        Text(
-                            "Quay lại",
-                            style = MaterialTheme.typography.titleMedium,
-                        )
+                    IconButton(onClick = onBack) {
+                        Icon(painterResource(Res.drawable.arrow_back), contentDescription = "Quay lại")
                     }
                 },
                 actions = {
@@ -748,10 +766,7 @@ private fun NoteEditorScreen(
                         onClick = { onSave(title.trim(), content.trim(), imagePath, selectedTags, showImage) },
                         enabled = title.isNotBlank() || content.isNotBlank() || imagePath != null,
                     ) {
-                        Text(
-                            "Lưu",
-                            style = MaterialTheme.typography.titleMedium,
-                        )
+                        Icon(painterResource(Res.drawable.check), contentDescription = "Lưu")
                     }
                 },
             )
@@ -769,10 +784,15 @@ private fun NoteEditorScreen(
                 singleLine = true, label = { Text("Tiêu đề") }, placeholder = { Text("Ví dụ: Việc cần làm hôm nay") })
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (supportsImageAttachments) {
-                    ImagePickerButton(onImageSelected = {
-                        imagePath = it
-                        showImage = true
-                    })
+                    ImagePickerButton(
+                        onImageSelected = {
+                            imagePath = it
+                            showImage = true
+                        },
+                        content = {
+                            Icon(painterResource(Res.drawable.image), contentDescription = "Chọn ảnh")
+                        },
+                    )
                     if (imagePath != null) {
                         TextButton(onClick = {
                             showImage = !showImage
@@ -781,7 +801,9 @@ private fun NoteEditorScreen(
                         }
                     }
                 }
-                Button(onClick = { showTagPicker = !showTagPicker }) { Text("Gắn thẻ") }
+                Button(onClick = { showTagPicker = !showTagPicker }) {
+                    Icon(painterResource(Res.drawable.label), contentDescription = "Gắn thẻ")
+                }
             }
             if (showTagPicker) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -793,10 +815,11 @@ private fun NoteEditorScreen(
                             selectedTags = if (selected) selectedTags.filterNot { it.id == tag.id }
                             else selectedTags + tag
                         }) {
-                            Text(
-                                "${if (selected) "✓" else "○"} ${tag.name}",
-                                color = parseHexColor(tag.color),
-                            )
+                            if (selected) {
+                                Icon(painterResource(Res.drawable.check), contentDescription = "Đã chọn")
+                                Spacer(Modifier.width(6.dp))
+                            }
+                            TagChip(tag)
                         }
                     }
                 }
@@ -804,15 +827,9 @@ private fun NoteEditorScreen(
             if (selectedTags.isNotEmpty()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    selectedTags.forEach { tag ->
-                        Text(
-                            "#${tag.name}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = parseHexColor(tag.color),
-                        )
-                    }
+                    selectedTags.forEach { tag -> TagChip(tag) }
                 }
             }
             if (supportsImageAttachments && showImage) {
@@ -877,21 +894,22 @@ private fun TagManagementScreen(
     Scaffold(
         modifier = Modifier.safeContentPadding(),
         topBar = {
-            CenterAlignedTopAppBar(title = { Text("Quản lý thẻ") }, navigationIcon = {
-                TextButton(onClick = onBack) {
-                    Text(
-                        "Quay lại",
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                }
-            }, actions = {
-                TextButton(onClick = { openEditor(null) }) {
-                    Text(
-                        "Thêm",
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                }
-            })
+            CenterAlignedTopAppBar(
+                title = { Text("Quản lý thẻ") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(painterResource(Res.drawable.arrow_back), contentDescription = "Quay lại")
+                    }
+                },
+                actions = {
+                    TextButton(onClick = { openEditor(null) }) {
+                        Text(
+                            "Thêm",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                    }
+                },
+            )
         },
     ) { padding ->
         if (tags.isEmpty()) {
@@ -908,14 +926,10 @@ private fun TagManagementScreen(
                     Card(Modifier.fillMaxWidth()) {
                         Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text(
-                                    tag.name,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = parseHexColor(tag.color),
-                                )
+                                TagChip(tag)
                                 Text(
                                     tag.color,
-                                    style = MaterialTheme.typography.labelMedium,
+                                    style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
@@ -937,6 +951,7 @@ private fun TagManagementScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Tên thẻ") }, singleLine = true)
+
 
                     HsvColorPicker(
                         hue = pickerHue,
@@ -1047,6 +1062,7 @@ private fun TagManagementScreen(
                             }
                         }
                     }
+                    TagChip(Tag(name = name.ifBlank { "thẻ" }, color = color))
                 }
             },
             confirmButton = {
@@ -1062,7 +1078,9 @@ private fun TagManagementScreen(
                     usedColors = updatedRecentColors
                     onSaveRecentColors(updatedRecentColors)
                     showEditor = false
-                }) { Text("Lưu") }
+                }) {
+                    Icon(painterResource(Res.drawable.check), contentDescription = "Lưu")
+                }
             },
             dismissButton = { TextButton(onClick = { showEditor = false }) { Text("Hủy") } },
         )
@@ -1104,11 +1122,8 @@ private fun SettingsScreen(
             CenterAlignedTopAppBar(
                 title = { Text("Cài đặt") },
                 navigationIcon = {
-                    TextButton(onClick = onBack) {
-                        Text(
-                            "Quay lại",
-                            style = MaterialTheme.typography.titleMedium,
-                        )
+                    IconButton(onClick = onBack) {
+                        Icon(painterResource(Res.drawable.arrow_back), contentDescription = "Quay lại")
                     }
                 },
             )

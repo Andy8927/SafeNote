@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.material3.Button
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
@@ -38,7 +37,10 @@ actual fun nowMillis(): Long = System.currentTimeMillis()
 actual val supportsImageAttachments: Boolean = true
 
 @Composable
-actual fun ImagePickerButton(onImageSelected: (String) -> Unit) {
+actual fun ImagePickerButton(
+    onImageSelected: (String) -> Unit,
+    content: @Composable () -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val picker = rememberLauncherForActivityResult(
@@ -53,9 +55,7 @@ actual fun ImagePickerButton(onImageSelected: (String) -> Unit) {
         },
     )
 
-    Button(onClick = { picker.launch("image/*") }) {
-        Text("Chọn ảnh")
-    }
+    Button(onClick = { picker.launch("image/*") }) { content() }
 }
 
 @Composable
