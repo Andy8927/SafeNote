@@ -20,6 +20,7 @@ import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.launch
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.fragment.app.FragmentActivity
@@ -34,6 +35,18 @@ class MainActivity : FragmentActivity() {
         setContent {
             val recentColorPrefs = remember {
                 getSharedPreferences("SafeNoteRecentColors", Context.MODE_PRIVATE)
+            }
+            val settingsPrefs = remember {
+                getSharedPreferences("SafeNoteSettings", Context.MODE_PRIVATE)
+            }
+            var isDarkTheme by remember {
+                mutableStateOf(settingsPrefs.getBoolean("dark_theme", false))
+            }
+            var primaryColorHex by remember {
+                mutableStateOf(
+                    settingsPrefs.getString("primary_color", DEFAULT_PRIMARY_COLOR_HEX)
+                        ?: DEFAULT_PRIMARY_COLOR_HEX,
+                )
             }
             val biometricAuthenticator = remember {
                 AndroidBiometricAuthenticator(this@MainActivity)
@@ -122,6 +135,12 @@ class MainActivity : FragmentActivity() {
                 mutableStateOf(!state.lockEnabled)
             }
 
+            MaterialTheme(
+                colorScheme = safeNoteColorScheme(
+                    isDarkTheme = isDarkTheme,
+                    primaryColorHex = primaryColorHex,
+                ),
+            ) {
             if (unlocked) {
                 App(
                     repository = repository,
@@ -147,6 +166,20 @@ class MainActivity : FragmentActivity() {
                     onSaveRecentColors = { colors ->
                         recentColorPrefs.edit()
                             .putString("colors", colors.take(8).joinToString(","))
+                            .apply()
+                    },
+                    isDarkTheme = isDarkTheme,
+                    onDarkThemeChange = { enabled ->
+                        isDarkTheme = enabled
+                        settingsPrefs.edit()
+                            .putBoolean("dark_theme", enabled)
+                            .apply()
+                    },
+                    primaryColorHex = primaryColorHex,
+                    onPrimaryColorChange = { hex ->
+                        primaryColorHex = hex
+                        settingsPrefs.edit()
+                            .putString("primary_color", hex)
                             .apply()
                     },
                 )
@@ -229,6 +262,7 @@ class MainActivity : FragmentActivity() {
                         }
                     },
                 )
+            }
             }
         }
     }
