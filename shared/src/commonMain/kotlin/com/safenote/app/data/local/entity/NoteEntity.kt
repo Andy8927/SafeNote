@@ -19,4 +19,5 @@ data class NoteEntity(
     val createdAt: Long,
     val updatedAt: Long,
     val showImage: Boolean = true,
+    val deletedAt: Long? = null,
 )

@@ -35,6 +35,14 @@ fun createSafeNoteDatabase(context: Context): SafeNoteDatabase {
                         }
                 }
             },
+            object : Migration(2, 3) {
+                override suspend fun migrate(connection: SQLiteConnection) {
+                    connection.prepare("ALTER TABLE notes ADD COLUMN deletedAt INTEGER")
+                        .use { statement ->
+                            statement.step()
+                        }
+                }
+            },
         )
         .build()
 }

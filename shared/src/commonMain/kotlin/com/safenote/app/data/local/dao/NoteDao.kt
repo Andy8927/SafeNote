@@ -9,8 +9,14 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface NoteDao {
-    @Query("SELECT * FROM notes ORDER BY updatedAt DESC")
+    @Query("SELECT * FROM notes WHERE deletedAt IS NULL ORDER BY updatedAt DESC")
     fun observeAll(): Flow<List<NoteEntity>>
+
+    @Query("SELECT * FROM notes WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC")
+    fun observeTrash(): Flow<List<NoteEntity>>
+
+    @Query("SELECT * FROM notes WHERE deletedAt IS NOT NULL AND deletedAt <= :cutoff")
+    suspend fun getExpiredTrash(cutoff: Long): List<NoteEntity>
 
     @Query("SELECT * FROM notes WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): NoteEntity?
@@ -20,6 +26,9 @@ interface NoteDao {
 
     @Update
     suspend fun update(note: NoteEntity)
+
+    @Query("UPDATE notes SET deletedAt = :deletedAt WHERE id = :id")
+    suspend fun updateDeletedAt(id: Long, deletedAt: Long?)
 
     @Query("DELETE FROM notes WHERE id = :id")
     suspend fun deleteById(id: Long): Int

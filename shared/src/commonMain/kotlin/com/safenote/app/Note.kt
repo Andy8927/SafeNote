@@ -1,5 +1,7 @@
 package com.safenote.app
 
+const val TRASH_RETENTION_MILLIS: Long = 30L * 24L * 60L * 60L * 1000L
+
 data class Note(
     val id: Long = 0,
     val title: String,
@@ -9,4 +11,5 @@ data class Note(
     val updatedAt: Long = 0,
     val tags: List<Tag> = emptyList(),
     val showImage: Boolean = true,
+    val deletedAt: Long? = null,
 )
