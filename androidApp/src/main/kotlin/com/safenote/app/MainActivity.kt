@@ -23,6 +23,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.fragment.app.FragmentActivity
+import android.content.Context
 
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -31,6 +32,9 @@ class MainActivity : FragmentActivity() {
 
         val appLockService = AndroidAppLockService(this)
         setContent {
+            val recentColorPrefs = remember {
+                getSharedPreferences("SafeNoteRecentColors", Context.MODE_PRIVATE)
+            }
             val biometricAuthenticator = remember {
                 AndroidBiometricAuthenticator(this@MainActivity)
             }
@@ -129,6 +133,21 @@ class MainActivity : FragmentActivity() {
                         openBackupLauncher.launch(
                             arrayOf("application/json"),
                         )
+                    },
+                    onLoadRecentColors = {
+                        recentColorPrefs
+                            .getString("colors", "")
+                            .orEmpty()
+                            .split(',')
+                            .map { it.trim().uppercase() }
+                            .filter { it.matches(Regex("^#[0-9A-Fa-f]{6}$")) }
+                            .distinct()
+                            .take(8)
+                    },
+                    onSaveRecentColors = { colors ->
+                        recentColorPrefs.edit()
+                            .putString("colors", colors.take(8).joinToString(","))
+                            .apply()
                     },
                 )
             } else {

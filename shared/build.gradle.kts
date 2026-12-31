@@ -57,6 +57,7 @@ kotlin {
             implementation(libs.compose.uiToolingPreview)
             implementation(libs.compose.uiTooling)
             implementation(libs.androidx.sqlite.bundled)
+            implementation("org.jetbrains.compose.material:material-icons-core:1.7.3")
             implementation("androidx.biometric:biometric:1.4.0")
             implementation("androidx.fragment:fragment-ktx:1.8.6")
         }

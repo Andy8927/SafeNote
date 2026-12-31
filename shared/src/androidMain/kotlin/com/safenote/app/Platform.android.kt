@@ -56,9 +56,11 @@ actual fun ImagePreview(source: String, modifier: Modifier) {
         if (source.startsWith("/")) Uri.fromFile(File(source)) else Uri.parse(source)
     }
     AndroidView(
-        modifier = modifier.fillMaxWidth().height(180.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .height(220.dp),
         factory = { context ->
-            ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+            ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_INSIDE }
         },
         update = { imageView -> imageView.setImageURI(uri) },
     )

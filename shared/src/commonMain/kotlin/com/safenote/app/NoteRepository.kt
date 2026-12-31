@@ -16,6 +16,7 @@ interface NoteRepository {
         tags: List<Tag> = emptyList(),
     ): Note?
     suspend fun deleteNote(id: Long)
+    suspend fun deleteManyNotes(ids: Set<Long>)
 }
 
 interface TagRepository {
@@ -84,6 +85,11 @@ class InMemoryNoteRepository : SafeNoteRepository {
     override suspend fun deleteNote(id: Long) {
         val removed = notes.firstOrNull { it.id == id } ?: return
         notes.removeAll { it.id == id }
+        publishNotes()
+    }
+
+    override suspend fun deleteManyNotes(ids: Set<Long>) {
+        notes.removeAll { it.id in ids }
         publishNotes()
     }
 

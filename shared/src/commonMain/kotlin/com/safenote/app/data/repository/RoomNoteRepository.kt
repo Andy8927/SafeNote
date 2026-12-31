@@ -79,6 +79,9 @@ class RoomNoteRepository(
             updatedAt = nowMillis(),
         )
         noteDao.update(entity)
+        if (existing.imagePath != null && existing.imagePath != imagePath) {
+            imageStore?.delete(existing.imagePath)
+        }
         replaceTags(id, tags)
         return entity.toDomain(tags)
     }
@@ -88,6 +91,12 @@ class RoomNoteRepository(
         noteDao.deleteById(id)
         existing.imagePath?.let { path ->
             imageStore?.delete(path)
+        }
+    }
+
+    override suspend fun deleteManyNotes(ids: Set<Long>) {
+        ids.forEach { id ->
+            deleteNote(id)
         }
     }
 
