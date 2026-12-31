@@ -17,7 +17,7 @@ import com.safenote.app.data.local.entity.TagEntity
         TagEntity::class,
         NoteTagEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 @ConstructedBy(SafeNoteDatabaseConstructor::class)

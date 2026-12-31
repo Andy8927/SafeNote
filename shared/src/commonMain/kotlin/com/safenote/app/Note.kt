@@ -8,4 +8,5 @@ data class Note(
     val createdAt: Long = 0,
     val updatedAt: Long = 0,
     val tags: List<Tag> = emptyList(),
+    val showImage: Boolean = true,
 )

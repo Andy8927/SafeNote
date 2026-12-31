@@ -28,9 +28,10 @@ class BrowserNoteRepository : SafeNoteRepository {
         content: String,
         imagePath: String?,
         tags: List<Tag>,
+        showImage: Boolean,
     ): Note {
         val now = nowMillis()
-        val note = Note(nextId++, title, content, imagePath, now, now, tags)
+        val note = Note(nextId++, title, content, imagePath, now, now, tags, showImage)
         publish(notes.value + note)
         return note
     }
@@ -41,6 +42,7 @@ class BrowserNoteRepository : SafeNoteRepository {
         content: String,
         imagePath: String?,
         tags: List<Tag>,
+        showImage: Boolean,
     ): Note? {
         val old = notes.value.firstOrNull { it.id == id } ?: return null
         val updated = old.copy(
@@ -48,6 +50,7 @@ class BrowserNoteRepository : SafeNoteRepository {
             content = content,
             imagePath = imagePath,
             tags = tags,
+            showImage = showImage,
             updatedAt = nowMillis(),
         )
         publish(notes.value.map { if (it.id == id) updated else it })
@@ -56,6 +59,10 @@ class BrowserNoteRepository : SafeNoteRepository {
 
     override suspend fun deleteNote(id: Long) {
         publish(notes.value.filterNot { it.id == id })
+    }
+
+    override suspend fun deleteManyNotes(ids: Set<Long>) {
+        publish(notes.value.filterNot { it.id in ids })
     }
 
     private fun publish(updated: List<Note>) {

@@ -7,15 +7,17 @@ import kotlinx.coroutines.flow.asStateFlow
 interface NoteRepository {
     fun observeAll(): Flow<List<Note>>
     suspend fun getById(id: Long): Note?
-    suspend fun create(title: String, content: String, imagePath: String? = null, tags: List<Tag> = emptyList()): Note
+    suspend fun create(title: String, content: String, imagePath: String? = null, tags: List<Tag> = emptyList(), showImage: Boolean = true): Note
     suspend fun update(
         id: Long,
         title: String,
         content: String,
         imagePath: String? = null,
         tags: List<Tag> = emptyList(),
+        showImage: Boolean = true,
     ): Note?
     suspend fun deleteNote(id: Long)
+    suspend fun deleteManyNotes(ids: Set<Long>)
 }
 
 interface TagRepository {
@@ -52,9 +54,10 @@ class InMemoryNoteRepository : SafeNoteRepository {
         content: String,
         imagePath: String?,
         tags: List<Tag>,
+        showImage: Boolean,
     ): Note {
         val now = nowMillis()
-        val note = Note(nextNoteId++, title, content, imagePath, now, now, tags)
+        val note = Note(nextNoteId++, title, content, imagePath, now, now, tags, showImage)
         notes += note
         publishNotes()
         return note
@@ -66,6 +69,7 @@ class InMemoryNoteRepository : SafeNoteRepository {
         content: String,
         imagePath: String?,
         tags: List<Tag>,
+        showImage: Boolean,
     ): Note? {
         val index = notes.indexOfFirst { it.id == id }
         if (index == -1) return null
@@ -74,6 +78,7 @@ class InMemoryNoteRepository : SafeNoteRepository {
             content = content,
             imagePath = imagePath,
             tags = tags,
+            showImage = showImage,
             updatedAt = nowMillis(),
         )
         notes[index] = updated
@@ -84,6 +89,11 @@ class InMemoryNoteRepository : SafeNoteRepository {
     override suspend fun deleteNote(id: Long) {
         val removed = notes.firstOrNull { it.id == id } ?: return
         notes.removeAll { it.id == id }
+        publishNotes()
+    }
+
+    override suspend fun deleteManyNotes(ids: Set<Long>) {
+        notes.removeAll { it.id in ids }
         publishNotes()
     }
 

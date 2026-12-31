@@ -5,8 +5,17 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.List
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,9 +24,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeContentPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -27,6 +38,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -48,8 +60,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -72,12 +91,6 @@ private sealed interface AppScreen {
     data object Settings: AppScreen
 }
 
-private val tagColorPalette = listOf(
-    "#E53935", "#D81B60", "#8E24AA", "#5E35B1", "#3949AB", "#1E88E5",
-    "#039BE5", "#00ACC1", "#00897B", "#43A047", "#7CB342", "#C0CA33",
-    "#FDD835", "#FFB300", "#FB8C00", "#F4511E", "#6D4C41", "#757575",
-)
-
 private fun tagColor(value: String): Color {
     val hex = value.removePrefix("#").let { if (it.length == 6) it else "6750A4" }
     val rgb = hex.toLongOrNull(16) ?: 0x6750A4
@@ -89,7 +102,12 @@ private fun tagColor(value: String): Color {
 }
 
 @Composable
-private fun TagChip(tag: Tag) {
+private fun TagChip(
+    tag: Tag,
+    horizontalPadding: Dp = 8.dp,
+    verticalPadding: Dp = 2.dp,
+    textStyle: TextStyle = MaterialTheme.typography.labelMedium,
+) {
     val color = tagColor(tag.color)
     Surface(
         shape = RoundedCornerShape(50),
@@ -98,8 +116,8 @@ private fun TagChip(tag: Tag) {
     ) {
         Text(
             text = "#${tag.name}",
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.padding(horizontal = horizontalPadding, vertical = verticalPadding),
+            style = textStyle,
             color = color,
         )
     }
@@ -111,6 +129,8 @@ fun App(
     appLockService: AppLockService,
     onBackup: () -> Unit = {},
     onRestore: () -> Unit = {},
+    onLoadRecentColors: () -> List<String> = { emptyList() },
+    onSaveRecentColors: (List<String>) -> Unit = {},
 ) {
     MaterialTheme {
         val notes by repository.observeAll().collectAsState(emptyList())
@@ -133,10 +153,15 @@ fun App(
                     onDeleteNote = { note ->
                         scope.launch { repository.deleteNote(note.id) }
                     },
+                    onDeleteManyNotes = { ids ->
+                        scope.launch { repository.deleteManyNotes(ids) }
+                    },
                 )
                 AppScreen.Tags -> TagManagementScreen(
                     tags = tags,
                     onBack = { screen = AppScreen.Notes },
+                    onLoadRecentColors = onLoadRecentColors,
+                    onSaveRecentColors = onSaveRecentColors,
                     onSave = { id, name, color ->
                         scope.launch {
                             if (id == null) repository.createTag(name, color)
@@ -149,12 +174,12 @@ fun App(
                     note = currentScreen.noteId?.let { id -> notes.firstOrNull { it.id == id } },
                     availableTags = tags,
                     onBack = { screen = AppScreen.Notes },
-                    onSave = { title, content, imagePath, selectedTags ->
+                    onSave = { title, content, imagePath, selectedTags, showImage ->
                         scope.launch {
                             if (currentScreen.noteId == null) {
-                                repository.create(title, content, imagePath, selectedTags)
+                                repository.create(title, content, imagePath, selectedTags, showImage)
                             } else {
-                                repository.update(currentScreen.noteId, title, content, imagePath, selectedTags)
+                                repository.update(currentScreen.noteId, title, content, imagePath, selectedTags, showImage)
                             }
                             screen = AppScreen.Notes
                         }
@@ -180,9 +205,19 @@ private fun NotesListScreen(
     onOpenTags: () -> Unit,
     onOpenSettings: () -> Unit,
     onDeleteNote: (Note) -> Unit,
+    onDeleteManyNotes: (Set<Long>) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
     var noteToDelete by remember { mutableStateOf<Note?>(null) }
+    var isSelectionMode by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf(setOf<Long>()) }
+    var showDeleteManyDialog by remember { mutableStateOf(false) }
+
+    PlatformBackHandler(enabled = isSelectionMode) {
+        selectedIds = emptySet()
+        isSelectionMode = false
+    }
+
     val visibleNotes = notes.filter { note ->
         query.isBlank() || note.title.contains(query, ignoreCase = true) ||
             note.content.contains(query, ignoreCase = true) ||
@@ -194,25 +229,66 @@ private fun NotesListScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Column {
-                        Text("SafeNote", fontWeight = FontWeight.Bold)
-                        Text("Ghi chú của bạn", style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (isSelectionMode) {
+                        Text(
+                            "Đã chọn ${selectedIds.size}",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    } else {
+                        Column {
+                            Text("SafeNote", fontWeight = FontWeight.Bold)
+                            Text("Ghi chú của bạn", style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 },
                 actions = {
-                    IconButton(onClick = onOpenTags) {
-                        Icon(painterResource(Res.drawable.label), contentDescription = "Quản lý thẻ")
-                    }
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(painterResource(Res.drawable.settings), contentDescription = "Cài đặt")
+                    if (isSelectionMode) {
+                        TextButton(onClick = {
+                            selectedIds = emptySet()
+                            isSelectionMode = false
+                        }) {
+                            Text(
+                                "Hủy",
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                        }
+                        if (selectedIds.isNotEmpty()) {
+                            IconButton(onClick = { showDeleteManyDialog = true }) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Delete,
+                                    contentDescription = "Xóa",
+                                    tint = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                        }
+                    } else {
+                        IconButton(onClick = onOpenTags) {
+                            Icon(
+                                imageVector = Icons.Outlined.List,
+                                contentDescription = "Quản lý thẻ",
+                                modifier = Modifier.size(32.dp),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        IconButton(onClick = onOpenSettings) {
+                            Icon(
+                                imageVector = Icons.Outlined.Settings,
+                                contentDescription = "Cài đặt",
+                                modifier = Modifier.size(32.dp),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                     }
                 },
             )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = onCreateNote) {
-                Text("+", style = MaterialTheme.typography.headlineSmall)
+            if (!isSelectionMode) {
+                FloatingActionButton(onClick = onCreateNote) {
+                    Text("+", style = MaterialTheme.typography.headlineSmall)
+                }
             }
         },
     ) { padding ->
@@ -236,9 +312,26 @@ private fun NotesListScreen(
                 items(visibleNotes, key = { it.id }) { note ->
                     NoteCard(
                         note = note,
-                        onClick = { onOpenNote(note.id) },
-                        onLongClick = { noteToDelete = note },
-                        onDeleteClick = { noteToDelete = note },
+                        isSelected = note.id in selectedIds,
+                        isSelectionMode = isSelectionMode,
+                        onClick = {
+                            if (isSelectionMode) {
+                                selectedIds = if (note.id in selectedIds) {
+                                    selectedIds - note.id
+                                } else {
+                                    selectedIds + note.id
+                                }
+                            } else {
+                                onOpenNote(note.id)
+                            }
+                        },
+                        onLongClick = {
+                            isSelectionMode = true
+                            selectedIds = setOf(note.id)
+                        },
+                        onDeleteClick = {
+                            if (!isSelectionMode) noteToDelete = note
+                        },
                     )
                 }
             }
@@ -266,17 +359,52 @@ private fun NotesListScreen(
         )
     }
 
+    if (showDeleteManyDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteManyDialog = false },
+            title = { Text("Xóa ghi chú") },
+            text = { Text("Xóa ${selectedIds.size} ghi chú đã chọn?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDeleteManyNotes(selectedIds)
+                    selectedIds = emptySet()
+                    isSelectionMode = false
+                    showDeleteManyDialog = false
+                }) {
+                    Text("Xóa")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteManyDialog = false }) {
+                    Text("Hủy")
+                }
+            },
+        )
+    }
+
 }
 
 @Composable
 private fun NoteCard(
     note: Note,
+    isSelected: Boolean,
+    isSelectionMode: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onDeleteClick: () -> Unit,
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(
+                width = if (isSelected) 2.dp else 0.dp,
+                color = if (isSelected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    androidx.compose.ui.graphics.Color.Transparent
+                },
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+            ),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
@@ -289,6 +417,17 @@ private fun NoteCard(
                     )
                     .padding(16.dp),
             ) {
+                if (note.tags.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(end = 52.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        note.tags.forEach { tag -> TagChip(tag) }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
                 Text(
                     note.title.ifBlank { "Chưa có tiêu đề" },
                     modifier = Modifier.padding(end = 52.dp),
@@ -305,13 +444,7 @@ private fun NoteCard(
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (note.tags.isNotEmpty()) {
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        note.tags.forEach { tag -> TagChip(tag) }
-                    }
-                }
-                if (supportsImageAttachments && note.imagePath != null) {
+                if (supportsImageAttachments && note.imagePath != null && note.showImage) {
                     Spacer(Modifier.height(10.dp))
                     ImageAttachmentPreview(note.imagePath)
                 }
@@ -323,19 +456,261 @@ private fun NoteCard(
                 )
             }
 
-            TextButton(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 4.dp, end = 8.dp),
-                onClick = onDeleteClick,
-            ) {
-                Text(
-                    "Xóa",
-                    color = MaterialTheme.colorScheme.error,
-                )
+            if (isSelectionMode) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 12.dp, end = 12.dp)
+                        .width(28.dp)
+                        .height(28.dp)
+                        .border(
+                            width = 2.dp,
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.outline
+                            },
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
+                        )
+                        .background(
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                androidx.compose.ui.graphics.Color.Transparent
+                            },
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (isSelected) {
+                        Text(
+                            "✓",
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            } else {
+                IconButton(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 4.dp, end = 8.dp),
+                    onClick = onDeleteClick,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Delete,
+                        contentDescription = "Xóa ghi chú",
+                        tint = MaterialTheme.colorScheme.error,
+                    )
+                }
             }
         }
     }
+}
+
+private fun isValidHexColor(value: String): Boolean =
+    Regex("^#[0-9A-Fa-f]{6}$").matches(value)
+
+private fun parseHexColor(value: String): Color {
+    if (!isValidHexColor(value)) return Color(0xFFE0E0E0)
+
+    val hex = value.removePrefix("#")
+    val red = hex.substring(0, 2).toInt(16)
+    val green = hex.substring(2, 4).toInt(16)
+    val blue = hex.substring(4, 6).toInt(16)
+    return Color(red, green, blue)
+}
+
+@Composable
+private fun HsvColorPicker(
+    hue: Float,
+    saturation: Float,
+    value: Float,
+    onColorChanged: (hue: Float, saturation: Float, value: Float) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(150.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Canvas(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxSize()
+                .pointerInput(hue) {
+                    fun updateColor(offset: Offset) {
+                        val newSaturation = (offset.x / size.width).coerceIn(0f, 1f)
+                        val newValue = (1f - offset.y / size.height).coerceIn(0f, 1f)
+                        onColorChanged(hue, newSaturation, newValue)
+                    }
+
+                    detectTapGestures { updateColor(it) }
+                }
+                .pointerInput(hue) {
+                    detectDragGestures { change, _ ->
+                        val newSaturation =
+                            (change.position.x / size.width).coerceIn(0f, 1f)
+                        val newValue =
+                            (1f - change.position.y / size.height).coerceIn(0f, 1f)
+                        onColorChanged(hue, newSaturation, newValue)
+                    }
+                }
+        ) {
+            val hueColor = hsvToComposeColor(hue, 1f, 1f)
+
+            drawRect(hueColor)
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(Color.White, Color.Transparent),
+                ),
+            )
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color.Transparent, Color.Black),
+                ),
+            )
+
+            val circleX = saturation * size.width
+            val circleY = (1f - value) * size.height
+            drawCircle(
+                color = Color.White,
+                radius = 7.dp.toPx(),
+                center = Offset(circleX, circleY),
+                style = Stroke(width = 2.dp.toPx()),
+            )
+        }
+
+        Canvas(
+            modifier = Modifier
+                .width(24.dp)
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    fun updateHue(offset: Offset) {
+                        val newHue =
+                            ((offset.y / size.height) * 360f).coerceIn(0f, 360f)
+                        onColorChanged(newHue, saturation, value)
+                    }
+
+                    detectTapGestures { updateHue(it) }
+                }
+                .pointerInput(Unit) {
+                    detectDragGestures { change, _ ->
+                        val newHue =
+                            ((change.position.y / size.height) * 360f)
+                                .coerceIn(0f, 360f)
+                        onColorChanged(newHue, saturation, value)
+                    }
+                }
+        ) {
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.Red,
+                        Color.Yellow,
+                        Color.Green,
+                        Color.Cyan,
+                        Color.Blue,
+                        Color.Magenta,
+                        Color.Red,
+                    ),
+                ),
+            )
+
+            val markerY = (hue / 360f) * size.height
+            drawRect(
+                color = Color.White,
+                topLeft = Offset(0f, markerY - 3.dp.toPx()),
+                size = Size(size.width, 6.dp.toPx()),
+                style = Stroke(width = 2.dp.toPx()),
+            )
+        }
+    }
+}
+
+private fun hexToHsv(hex: String): Triple<Float, Float, Float> {
+    val rgb = parseRgb(hex)
+    val red = rgb.first / 255f
+    val green = rgb.second / 255f
+    val blue = rgb.third / 255f
+
+    val max = maxOf(red, green, blue)
+    val min = minOf(red, green, blue)
+    val delta = max - min
+
+    val hue = when {
+        delta == 0f -> 0f
+        max == red -> (60f * (((green - blue) / delta) % 6f) + 360f) % 360f
+        max == green -> 60f * (((blue - red) / delta) + 2f)
+        else -> 60f * (((red - green) / delta) + 4f)
+    }
+    val saturation = if (max == 0f) 0f else delta / max
+    return Triple(hue, saturation, max)
+}
+
+private fun hsvToComposeColor(hue: Float, saturation: Float, value: Float): Color =
+    parseHexColor(hsvToHex(hue, saturation, value))
+
+private fun hsvToHex(hue: Float, saturation: Float, value: Float): String {
+    val h = ((hue % 360f) + 360f) % 360f
+    val c = value * saturation
+    val x = c * (1f - kotlin.math.abs((h / 60f) % 2f - 1f))
+    val m = value - c
+
+    val (red, green, blue) = when (h) {
+        in 0f..60f -> Triple(c, x, 0f)
+        in 60f..120f -> Triple(x, c, 0f)
+        in 120f..180f -> Triple(0f, c, x)
+        in 180f..240f -> Triple(0f, x, c)
+        in 240f..300f -> Triple(x, 0f, c)
+        else -> Triple(c, 0f, x)
+    }
+
+    fun channel(value: Float): String =
+        ((value + m) * 255f)
+            .toInt()
+            .coerceIn(0, 255)
+            .toString(16)
+            .uppercase()
+            .padStart(2, '0')
+
+    return "#${channel(red)}${channel(green)}${channel(blue)}"
+}
+
+private fun getNearbyUsedColors(
+    selectedColor: String,
+    usedTags: List<Tag>,
+    limit: Int,
+): List<String> {
+    val reference = if (isValidHexColor(selectedColor)) {
+        parseRgb(selectedColor)
+    } else {
+        Triple(103, 80, 164)
+    }
+
+    return usedTags
+        .map { it.color.uppercase() }
+        .filter(::isValidHexColor)
+        .distinct()
+        .sortedBy { usedColor ->
+            val rgb = parseRgb(usedColor)
+            val redDiff = rgb.first - reference.first
+            val greenDiff = rgb.second - reference.second
+            val blueDiff = rgb.third - reference.third
+            redDiff * redDiff +
+                greenDiff * greenDiff +
+                blueDiff * blueDiff
+        }
+        .take(limit)
+}
+
+private fun parseRgb(value: String): Triple<Int, Int, Int> {
+    val hex = value.removePrefix("#")
+    return Triple(
+        hex.substring(0, 2).toInt(16),
+        hex.substring(2, 4).toInt(16),
+        hex.substring(4, 6).toInt(16),
+    )
 }
 
 @Composable
@@ -346,7 +721,6 @@ private fun ImageAttachmentPreview(source: String) {
         source = source,
         modifier = Modifier
             .fillMaxWidth()
-            .height(140.dp)
             .clickable { showFullScreen = true },
     )
 
@@ -387,31 +761,43 @@ private fun NoteEditorScreen(
     note: Note?,
     availableTags: List<Tag>,
     onBack: () -> Unit,
-    onSave: (String, String, String?, List<Tag>) -> Unit,
+    onSave: (String, String, String?, List<Tag>, Boolean) -> Unit,
 ) {
-    var title by remember(note?.id) { mutableStateOf(note?.title.orEmpty()) }
-    var content by remember(note?.id) { mutableStateOf(note?.content.orEmpty()) }
-    var imagePath by remember(note?.id) { mutableStateOf(note?.imagePath) }
-    var showImage by remember(note?.id) { mutableStateOf(true) }
-    var selectedTags by remember(note?.id) { mutableStateOf(note?.tags.orEmpty()) }
-    var showTagPicker by remember(note?.id) { mutableStateOf(false) }
+    val editorKey = "editor-${note?.id}-${note?.imagePath.orEmpty()}-${note?.updatedAt ?: 0}"
+
+    var title by remember(editorKey) { mutableStateOf(note?.title.orEmpty()) }
+    var content by remember(editorKey) { mutableStateOf(note?.content.orEmpty()) }
+    var imagePath by remember(editorKey) { mutableStateOf(note?.imagePath) }
+    var showImage by remember(editorKey) { mutableStateOf(note?.showImage ?: true) }
+    var selectedTags by remember(editorKey) { mutableStateOf(note?.tags.orEmpty()) }
+    var showTagPicker by remember(editorKey) { mutableStateOf(false) }
 
     Scaffold(
         modifier = Modifier.safeContentPadding(),
         topBar = {
-            TopAppBar(
-                title = { Text(if (note == null) "Ghi chú mới" else "Chỉnh sửa ghi chú") },
+            CenterAlignedTopAppBar(
+                title = {
+                    Text(if (note == null) "Ghi chú mới" else "Chỉnh sửa ghi chú")
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(painterResource(Res.drawable.arrow_back), contentDescription = "Quay lại")
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = "Quay lại",
+                            modifier = Modifier.size(32.dp),
+                        )
                     }
                 },
                 actions = {
                     TextButton(
-                        onClick = { onSave(title.trim(), content.trim(), imagePath, selectedTags) },
+                        onClick = { onSave(title.trim(), content.trim(), imagePath, selectedTags, showImage) },
                         enabled = title.isNotBlank() || content.isNotBlank() || imagePath != null,
                     ) {
-                        Icon(painterResource(Res.drawable.check), contentDescription = "Lưu")
+                        Icon(
+                            imageVector = Icons.Outlined.Check,
+                            contentDescription = "Lưu",
+                            modifier = Modifier.size(32.dp),
+                        )
                     }
                 },
             )
@@ -435,18 +821,25 @@ private fun NoteEditorScreen(
                             showImage = true
                         },
                         content = {
-                            Icon(painterResource(Res.drawable.image), contentDescription = "Chọn ảnh")
+                            Text(
+                                "Chọn ảnh",
+                                style = MaterialTheme.typography.titleMedium,
+                            )
                         },
                     )
                     if (imagePath != null) {
-                        TextButton(onClick = { showImage = !showImage }) {
+                        TextButton(onClick = {
+                            showImage = !showImage
+                        }) {
                             Text(if (showImage) "Ẩn ảnh" else "Hiện ảnh")
                         }
-                        TextButton(onClick = { imagePath = null }) { Text("Xóa ảnh") }
                     }
                 }
                 Button(onClick = { showTagPicker = !showTagPicker }) {
-                    Icon(painterResource(Res.drawable.label), contentDescription = "Gắn thẻ")
+                    Text(
+                        "Gắn thẻ",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
                 }
             }
             if (showTagPicker) {
@@ -461,21 +854,31 @@ private fun NoteEditorScreen(
                         }) {
                             if (selected) {
                                 Icon(painterResource(Res.drawable.check), contentDescription = "Đã chọn")
+                                Spacer(Modifier.width(6.dp))
                             }
                             TagChip(tag)
                         }
                     }
                 }
             }
-            if (supportsImageAttachments && showImage) {
-                imagePath?.let { ImageAttachmentPreview(it) }
-            }
             if (selectedTags.isNotEmpty()) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     selectedTags.forEach { tag -> TagChip(tag) }
                 }
             }
-            OutlinedTextField(value = content, onValueChange = { content = it }, modifier = Modifier.fillMaxWidth().heightIn(min = 260.dp),
+            if (supportsImageAttachments && showImage) {
+                imagePath?.let { ImageAttachmentPreview(it) }
+            }
+            Spacer(Modifier.height(6.dp))
+            OutlinedTextField(
+                value = content,
+                onValueChange = { content = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 260.dp),
                 label = { Text("Nội dung") }, placeholder = { Text("Bắt đầu ghi chép...") })
             Text("Bản nháp chỉ được lưu khi bạn nhấn Lưu.", style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -488,6 +891,8 @@ private fun NoteEditorScreen(
 private fun TagManagementScreen(
     tags: List<Tag>,
     onBack: () -> Unit,
+    onLoadRecentColors: () -> List<String>,
+    onSaveRecentColors: (List<String>) -> Unit,
     onSave: (Long?, String, String) -> Unit,
     onDelete: (Tag) -> Unit,
 ) {
@@ -495,22 +900,59 @@ private fun TagManagementScreen(
     var showEditor by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var color by remember { mutableStateOf("#6750A4") }
+    var pickerHue by remember { mutableStateOf(0f) }
+    var pickerSaturation by remember { mutableStateOf(0f) }
+    var pickerValue by remember { mutableStateOf(0f) }
+    var usedColors by remember(tags) {
+        mutableStateOf(
+            onLoadRecentColors()
+                .map { it.uppercase() }
+                .filter(::isValidHexColor)
+                .distinct()
+                .take(8)
+        )
+    }
 
     fun openEditor(tag: Tag?) {
         editingTag = tag
         name = tag?.name.orEmpty()
         color = tag?.color ?: "#6750A4"
+        val hsv = if (isValidHexColor(color)) {
+            hexToHsv(color)
+        } else {
+            Triple(260f, 0.6f, 0.75f)
+        }
+        pickerHue = hsv.first
+        pickerSaturation = hsv.second
+        pickerValue = hsv.third
         showEditor = true
     }
 
     Scaffold(
         modifier = Modifier.safeContentPadding(),
         topBar = {
-            TopAppBar(title = { Text("Quản lý thẻ") }, navigationIcon = {
-                IconButton(onClick = onBack) {
-                    Icon(painterResource(Res.drawable.arrow_back), contentDescription = "Quay lại")
-                }
-            }, actions = { TextButton(onClick = { openEditor(null) }) { Text("Thêm") } })
+            CenterAlignedTopAppBar(
+                title = { Text("Quản lý thẻ") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = "Quay lại",
+                            modifier = Modifier.size(32.dp),
+                        )
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { openEditor(null) }) {
+                        Icon(
+                            imageVector = Icons.Outlined.Add,
+                            contentDescription = "Thêm thẻ",
+                            modifier = Modifier.size(32.dp),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                },
+            )
         },
     ) { padding ->
         if (tags.isEmpty()) {
@@ -524,15 +966,32 @@ private fun TagManagementScreen(
             LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(tags, key = { it.id }) { tag ->
-                    Card(Modifier.fillMaxWidth()) {
-                        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { openEditor(tag) },
+                    ) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(start = 12.dp, end = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Column(Modifier.weight(1f)) {
-                                TagChip(tag)
-                                Text(tag.color, style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                TagChip(
+                                    tag = tag,
+                                    horizontalPadding = 12.dp,
+                                    verticalPadding = 6.dp,
+                                    textStyle = MaterialTheme.typography.labelLarge,
+                                )
                             }
-                            TextButton(onClick = { openEditor(tag) }) { Text("Sửa") }
-                            TextButton(onClick = { onDelete(tag) }) { Text("Xóa") }
+                            IconButton(onClick = { onDelete(tag) }) {
+                                Text(
+                                    "×",
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
                         }
                     }
                 }
@@ -541,48 +1000,141 @@ private fun TagManagementScreen(
     }
 
     if (showEditor) {
+        val nearbyColors = usedColors.take(8)
+
         AlertDialog(
             onDismissRequest = { showEditor = false },
             title = { Text(if (editingTag == null) "Thêm thẻ" else "Sửa thẻ") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Tên thẻ") }, singleLine = true)
-                    Text("Chọn màu", style = MaterialTheme.typography.labelLarge)
-                    tagColorPalette.chunked(6).forEach { rowColors ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            rowColors.forEach { option ->
-                                val selected = option.equals(color, ignoreCase = true)
+
+
+                    HsvColorPicker(
+                        hue = pickerHue,
+                        saturation = pickerSaturation,
+                        value = pickerValue,
+                        onColorChanged = { hue, saturation, value ->
+                            pickerHue = hue
+                            pickerSaturation = saturation
+                            pickerValue = value
+                            color = hsvToHex(hue, saturation, value)
+                        },
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(48.dp)
+                                .height(48.dp)
+                                .background(
+                                    parseHexColor(color),
+                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
+                                )
+                                .border(
+                                    width = 1.dp,
+                                    color = MaterialTheme.colorScheme.outline,
+                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
+                                )
+                        )
+
+                        OutlinedTextField(
+                            value = color,
+                            onValueChange = { value ->
+                                val digits = value
+                                    .removePrefix("#")
+                                    .uppercase()
+                                    .filter { it in '0'..'9' || it in 'A'..'F' }
+                                    .take(6)
+                                color = "#$digits"
+                                if (isValidHexColor(color)) {
+                                    val hsv = hexToHsv(color)
+                                    pickerHue = hsv.first
+                                    pickerSaturation = hsv.second
+                                    pickerValue = hsv.third
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            label = { Text("Màu (#RRGGBB)") },
+                            placeholder = { Text("#6750A4") },
+                            singleLine = true,
+                            isError = !isValidHexColor(color),
+                            supportingText = {
+                                if (!isValidHexColor(color)) {
+                                    Text("Nhập đúng dạng #RRGGBB")
+                                }
+                            },
+                        )
+                    }
+
+                    val nearbyRows = nearbyColors.chunked(4)
+                    nearbyRows.forEach { rowColors ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            rowColors.forEach { nearbyColor ->
+                                val isSelected =
+                                    color.uppercase() == nearbyColor.uppercase()
+
                                 Box(
                                     modifier = Modifier
-                                        .size(36.dp)
-                                        .background(tagColor(option), CircleShape)
-                                        .then(
-                                            if (selected) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
-                                            else Modifier
+                                        .weight(1f)
+                                        .height(44.dp)
+                                        .background(
+                                            parseHexColor(nearbyColor),
+                                            shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
                                         )
-                                        .clickable { color = option },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (selected) {
-                                        Icon(
-                                            painterResource(Res.drawable.check),
-                                            contentDescription = "Màu đang chọn",
-                                            tint = Color.White,
+                                        .border(
+                                            width = if (isSelected) 3.dp else 1.dp,
+                                            color = if (isSelected) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.outline
+                                            },
+                                            shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
                                         )
-                                    }
-                                }
+                                        .clickable {
+                                            val selected = nearbyColor.uppercase()
+                                            color = selected
+                                            val hsv = hexToHsv(selected)
+                                            pickerHue = hsv.first
+                                            pickerSaturation = hsv.second
+                                            pickerValue = hsv.third
+                                        },
+                                )
+                            }
+
+                            repeat(4 - rowColors.size) {
+                                Spacer(Modifier.weight(1f))
                             }
                         }
                     }
-                    TagChip(Tag(name = name.ifBlank { "thẻ" }, color = color))
                 }
             },
             confirmButton = {
-                TextButton(enabled = name.isNotBlank(), onClick = {
-                    onSave(editingTag?.id, name.trim(), color.trim())
+                TextButton(enabled = name.isNotBlank() && isValidHexColor(color), onClick = {
+                    onSave(editingTag?.id, name.trim(), color.trim().uppercase())
+                    val normalizedColor = color.trim().uppercase()
+                    val updatedRecentColors = (
+                        listOf(normalizedColor) + usedColors
+                    )
+                        .filter(::isValidHexColor)
+                        .distinct()
+                        .take(8)
+                    usedColors = updatedRecentColors
+                    onSaveRecentColors(updatedRecentColors)
                     showEditor = false
                 }) {
-                    Icon(painterResource(Res.drawable.check), contentDescription = "Lưu")
+                    Icon(
+                        imageVector = Icons.Outlined.Check,
+                        contentDescription = "Lưu",
+                        modifier = Modifier.size(32.dp),
+                    )
                 }
             },
             dismissButton = { TextButton(onClick = { showEditor = false }) { Text("Hủy") } },
@@ -622,11 +1174,15 @@ private fun SettingsScreen(
     Scaffold(
         modifier = Modifier.safeContentPadding(),
         topBar = {
-            TopAppBar(
+            CenterAlignedTopAppBar(
                 title = { Text("Cài đặt") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(painterResource(Res.drawable.arrow_back), contentDescription = "Quay lại")
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = "Quay lại",
+                            modifier = Modifier.size(32.dp),
+                        )
                     }
                 },
             )

@@ -21,6 +21,7 @@ actual fun loadBrowserNotes(): List<Note> {
             createdAt = localStorage.getItem("$PREFIX$id.created")?.toLongOrNull() ?: nowMillis(),
             updatedAt = localStorage.getItem("$PREFIX$id.updated")?.toLongOrNull() ?: 0,
             tags = localStorage.getItem("$PREFIX$id.tags").orEmpty().split(',').mapNotNull { it.toLongOrNull() }.mapNotNull(tagsById::get),
+            showImage = localStorage.getItem("$PREFIX$id.showImage") != "false",
         )
     }.sortedByDescending { it.updatedAt }
 }
@@ -39,6 +40,7 @@ actual fun persistBrowserNotes(notes: List<Note>) {
         localStorage.setItem("$PREFIX${note.id}.created", note.createdAt.toString())
         localStorage.setItem("$PREFIX${note.id}.updated", note.updatedAt.toString())
         localStorage.setItem("$PREFIX${note.id}.tags", note.tags.joinToString(",") { it.id.toString() })
+        localStorage.setItem("$PREFIX${note.id}.showImage", note.showImage.toString())
     }
 }
 

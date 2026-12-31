@@ -18,4 +18,5 @@ data class NoteEntity(
     val searchText: String,
     val createdAt: Long,
     val updatedAt: Long,
+    val showImage: Boolean = true,
 )

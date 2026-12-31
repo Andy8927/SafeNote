@@ -3,6 +3,8 @@ package com.safenote.app
 import android.content.Context
 import androidx.room3.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.room3.migration.Migration
+import androidx.sqlite.SQLiteConnection
 import com.safenote.app.data.local.SafeNoteDatabase
 import com.safenote.app.data.repository.RoomNoteRepository
 
@@ -22,5 +24,17 @@ fun createSafeNoteDatabase(context: Context): SafeNoteDatabase {
     return Room.databaseBuilder<SafeNoteDatabase>(
         context = appContext,
         name = databaseFile.absolutePath,
-    ).setDriver(BundledSQLiteDriver()).build()
+    )
+        .setDriver(BundledSQLiteDriver())
+        .addMigrations(
+            object : Migration(1, 2) {
+                override suspend fun migrate(connection: SQLiteConnection) {
+                    connection.prepare("ALTER TABLE notes ADD COLUMN showImage INTEGER NOT NULL DEFAULT 1")
+                        .use { statement ->
+                            statement.step()
+                        }
+                }
+            },
+        )
+        .build()
 }
