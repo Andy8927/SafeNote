@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeContentPadding
@@ -125,12 +126,12 @@ fun App(
                     note = currentScreen.noteId?.let { id -> notes.firstOrNull { it.id == id } },
                     availableTags = tags,
                     onBack = { screen = AppScreen.Notes },
-                    onSave = { title, content, imagePath, selectedTags ->
+                    onSave = { title, content, imagePath, selectedTags, showImage ->
                         scope.launch {
                             if (currentScreen.noteId == null) {
-                                repository.create(title, content, imagePath, selectedTags)
+                                repository.create(title, content, imagePath, selectedTags, showImage)
                             } else {
-                                repository.update(currentScreen.noteId, title, content, imagePath, selectedTags)
+                                repository.update(currentScreen.noteId, title, content, imagePath, selectedTags, showImage)
                             }
                             screen = AppScreen.Notes
                         }
@@ -399,7 +400,7 @@ private fun NoteCard(
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (supportsImageAttachments && note.imagePath != null) {
+                if (supportsImageAttachments && note.imagePath != null && note.showImage) {
                     Spacer(Modifier.height(10.dp))
                     ImageAttachmentPreview(note.imagePath)
                 }
@@ -676,7 +677,6 @@ private fun ImageAttachmentPreview(source: String) {
         source = source,
         modifier = Modifier
             .fillMaxWidth()
-            .height(140.dp)
             .clickable { showFullScreen = true },
     )
 
@@ -717,14 +717,14 @@ private fun NoteEditorScreen(
     note: Note?,
     availableTags: List<Tag>,
     onBack: () -> Unit,
-    onSave: (String, String, String?, List<Tag>) -> Unit,
+    onSave: (String, String, String?, List<Tag>, Boolean) -> Unit,
 ) {
     val editorKey = "editor-${note?.id}-${note?.imagePath.orEmpty()}-${note?.updatedAt ?: 0}"
 
     var title by remember(editorKey) { mutableStateOf(note?.title.orEmpty()) }
     var content by remember(editorKey) { mutableStateOf(note?.content.orEmpty()) }
     var imagePath by remember(editorKey) { mutableStateOf(note?.imagePath) }
-    var showImage by remember(editorKey) { mutableStateOf(true) }
+    var showImage by remember(editorKey) { mutableStateOf(note?.showImage ?: true) }
     var selectedTags by remember(editorKey) { mutableStateOf(note?.tags.orEmpty()) }
     var showTagPicker by remember(editorKey) { mutableStateOf(false) }
 
@@ -745,7 +745,7 @@ private fun NoteEditorScreen(
                 },
                 actions = {
                     TextButton(
-                        onClick = { onSave(title.trim(), content.trim(), imagePath, selectedTags) },
+                        onClick = { onSave(title.trim(), content.trim(), imagePath, selectedTags, showImage) },
                         enabled = title.isNotBlank() || content.isNotBlank() || imagePath != null,
                     ) {
                         Text(
@@ -774,10 +774,11 @@ private fun NoteEditorScreen(
                         showImage = true
                     })
                     if (imagePath != null) {
-                        TextButton(onClick = { showImage = !showImage }) {
+                        TextButton(onClick = {
+                            showImage = !showImage
+                        }) {
                             Text(if (showImage) "Ẩn ảnh" else "Hiện ảnh")
                         }
-                        TextButton(onClick = { imagePath = null }) { Text("Xóa ảnh") }
                     }
                 }
                 Button(onClick = { showTagPicker = !showTagPicker }) { Text("Gắn thẻ") }
@@ -817,6 +818,7 @@ private fun NoteEditorScreen(
             if (supportsImageAttachments && showImage) {
                 imagePath?.let { ImageAttachmentPreview(it) }
             }
+            Spacer(Modifier.height(6.dp))
             OutlinedTextField(
                 value = content,
                 onValueChange = { content = it },

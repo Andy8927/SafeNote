@@ -8,6 +8,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.launch
 import java.io.File
+import android.graphics.BitmapFactory
 
 class AndroidPlatform : Platform {
     override val name: String = "Android ${Build.VERSION.SDK_INT}"
@@ -61,8 +63,22 @@ actual fun ImagePreview(source: String, modifier: Modifier) {
     val uri = remember(source) {
         if (source.startsWith("/")) Uri.fromFile(File(source)) else Uri.parse(source)
     }
+    val aspectRatio = remember(source) {
+        val file = if (source.startsWith("/")) File(source) else null
+        if (file != null && file.exists()) {
+            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, options)
+            if (options.outWidth > 0 && options.outHeight > 0) {
+                options.outWidth.toFloat() / options.outHeight.toFloat()
+            } else {
+                4f / 3f
+            }
+        } else {
+            4f / 3f
+        }
+    }
     AndroidView(
-        modifier = modifier,
+        modifier = modifier.aspectRatio(aspectRatio),
         factory = { context ->
             ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_INSIDE }
         },
