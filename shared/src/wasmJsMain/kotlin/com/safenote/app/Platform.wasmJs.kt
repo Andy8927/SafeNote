@@ -26,6 +26,9 @@ class WasmPlatform: Platform {
 
 actual fun getPlatform(): Platform = WasmPlatform()
 
+@Composable
+actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) = Unit
+
 @OptIn(ExperimentalWasmJsInterop::class)
 private fun jsDateNow(): Double = js("Date.now()")
 
@@ -74,7 +77,7 @@ actual fun ImagePreview(source: String, modifier: Modifier) {
             bitmap = bitmap,
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = modifier.fillMaxWidth().height(180.dp),
+            modifier = modifier,
         )
     } else {
         Text("Không thể hiển thị ảnh")
