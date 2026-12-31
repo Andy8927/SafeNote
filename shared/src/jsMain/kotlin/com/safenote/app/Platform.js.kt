@@ -32,6 +32,9 @@ class JsPlatform: Platform {
 
 actual fun getPlatform(): Platform = JsPlatform()
 
+@Composable
+actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) = Unit
+
 actual fun nowMillis(): Long = Date().getTime().toLong()
 
 actual val supportsImageAttachments: Boolean = true
@@ -77,7 +80,7 @@ actual fun ImagePreview(source: String, modifier: Modifier) {
             bitmap = bitmap,
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = modifier.fillMaxWidth().height(180.dp),
+            modifier = modifier,
         )
     } else {
         Text("Không thể hiển thị ảnh")
