@@ -9,6 +9,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.window.ComposeViewport
 import web.storage.localStorage
 
+private const val DARK_THEME_KEY = "safenote.web.darkTheme"
+private const val PRIMARY_COLOR_KEY = "safenote.web.primaryColor"
+
 fun main() {
     ComposeViewport {
         WebAppRoot()
@@ -21,12 +24,33 @@ private fun WebAppRoot() {
     val repository = remember { createNoteRepository(null) }
     val initialState = remember { appLockService.getState() }
     var unlocked by remember { mutableStateOf(!initialState.lockEnabled) }
+    var isDarkTheme by remember {
+        mutableStateOf(localStorage.getItem(DARK_THEME_KEY) == "true")
+    }
+    var primaryColorHex by remember {
+        mutableStateOf(localStorage.getItem(PRIMARY_COLOR_KEY) ?: DEFAULT_PRIMARY_COLOR_HEX)
+    }
 
-    MaterialTheme {
+    MaterialTheme(
+        colorScheme = safeNoteColorScheme(
+            isDarkTheme = isDarkTheme,
+            primaryColorHex = primaryColorHex,
+        ),
+    ) {
         if (unlocked) {
             App(
                 repository = repository,
                 appLockService = appLockService,
+                isDarkTheme = isDarkTheme,
+                onDarkThemeChange = { enabled ->
+                    isDarkTheme = enabled
+                    localStorage.setItem(DARK_THEME_KEY, enabled.toString())
+                },
+                primaryColorHex = primaryColorHex,
+                onPrimaryColorChange = { hex ->
+                    primaryColorHex = hex
+                    localStorage.setItem(PRIMARY_COLOR_KEY, hex)
+                },
             )
         } else {
             PinLockScreen(

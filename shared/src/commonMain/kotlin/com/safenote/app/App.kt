@@ -51,6 +51,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.Surface
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -126,6 +129,30 @@ private fun TagChip(
     }
 }
 
+const val DEFAULT_PRIMARY_COLOR_HEX = "#6750A4"
+
+fun safeNoteColorScheme(
+    isDarkTheme: Boolean,
+    primaryColorHex: String = DEFAULT_PRIMARY_COLOR_HEX,
+): ColorScheme {
+    val base = if (isDarkTheme) darkColorScheme() else lightColorScheme()
+    if (!isValidHexColor(primaryColorHex) ||
+        primaryColorHex.equals(DEFAULT_PRIMARY_COLOR_HEX, ignoreCase = true)
+    ) {
+        return base
+    }
+    val customPrimary = parseHexColor(primaryColorHex)
+    val luminance =
+        0.299f * customPrimary.red + 0.587f * customPrimary.green + 0.114f * customPrimary.blue
+    val onPrimary = if (luminance > 0.55f) Color.Black else Color.White
+    return base.copy(
+        primary = customPrimary,
+        onPrimary = onPrimary,
+        primaryContainer = customPrimary.copy(alpha = if (isDarkTheme) 0.30f else 0.18f),
+        onPrimaryContainer = if (isDarkTheme) Color.White else customPrimary,
+    )
+}
+
 @Composable
 fun App(
     repository: SafeNoteRepository,
@@ -134,8 +161,32 @@ fun App(
     onRestore: () -> Unit = {},
     onLoadRecentColors: () -> List<String> = { emptyList() },
     onSaveRecentColors: (List<String>) -> Unit = {},
+    isDarkTheme: Boolean? = null,
+    onDarkThemeChange: ((Boolean) -> Unit)? = null,
+    primaryColorHex: String? = null,
+    onPrimaryColorChange: ((String) -> Unit)? = null,
 ) {
-    MaterialTheme {
+    var localDarkTheme by remember { mutableStateOf(false) }
+    val darkTheme = isDarkTheme ?: localDarkTheme
+    val handleDarkThemeChange: (Boolean) -> Unit = { enabled ->
+        localDarkTheme = enabled
+        onDarkThemeChange?.invoke(enabled)
+    }
+
+    var localPrimaryColor by remember { mutableStateOf(DEFAULT_PRIMARY_COLOR_HEX) }
+    val currentPrimaryColor = primaryColorHex ?: localPrimaryColor
+    val handlePrimaryColorChange: (String) -> Unit = { hex ->
+        val normalized = hex.trim().uppercase()
+        localPrimaryColor = normalized
+        onPrimaryColorChange?.invoke(normalized)
+    }
+
+    MaterialTheme(
+        colorScheme = safeNoteColorScheme(
+            isDarkTheme = darkTheme,
+            primaryColorHex = currentPrimaryColor,
+        ),
+    ) {
         val notes by repository.observeAll().collectAsState(emptyList())
         val trashedNotes by repository.observeTrash().collectAsState(emptyList())
         val tags by repository.observeTags().collectAsState(emptyList())
@@ -199,6 +250,10 @@ fun App(
                     onBackup = onBackup,
                     onRestore = onRestore,
                     onOpenTrash = { screen = AppScreen.Trash },
+                    isDarkTheme = darkTheme,
+                    onDarkThemeChange = handleDarkThemeChange,
+                    primaryColorHex = currentPrimaryColor,
+                    onPrimaryColorChange = handlePrimaryColorChange,
                 )
                 AppScreen.Trash -> TrashScreen(
                     trashedNotes = trashedNotes,
@@ -1165,8 +1220,17 @@ private fun SettingsScreen(
     onBackup: () -> Unit,
     onRestore: () -> Unit,
     onOpenTrash: () -> Unit,
+    isDarkTheme: Boolean,
+    onDarkThemeChange: (Boolean) -> Unit,
+    primaryColorHex: String,
+    onPrimaryColorChange: (String) -> Unit,
 ) {
     val lockState = appLockService.getState()
+    var showColorPickerDialog by remember { mutableStateOf(false) }
+    var customColorInput by remember { mutableStateOf(primaryColorHex) }
+    var customPickerHue by remember { mutableStateOf(260f) }
+    var customPickerSaturation by remember { mutableStateOf(0.5f) }
+    var customPickerValue by remember { mutableStateOf(0.64f) }
     var lockEnabled by remember(lockState.lockEnabled) {
         mutableStateOf(lockState.lockEnabled)
     }
@@ -1211,6 +1275,45 @@ private fun SettingsScreen(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            item {
+                Text(
+                    "Giao diện tùy chỉnh",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+
+            item {
+                SettingsSwitchItem(
+                    title = "Chế độ tối",
+                    description = if (isDarkTheme) "Đang dùng giao diện tối" else "Đang dùng giao diện sáng",
+                    checked = isDarkTheme,
+                    onCheckedChange = onDarkThemeChange,
+                )
+            }
+
+            item {
+                SettingsActionItem(
+                    title = "Tùy chỉnh màu",
+                    description = "Đổi màu chữ và màu icon chính",
+                    onClick = {
+                        val normalized = if (isValidHexColor(primaryColorHex)) {
+                            primaryColorHex.uppercase()
+                        } else {
+                            DEFAULT_PRIMARY_COLOR_HEX
+                        }
+                        customColorInput = normalized
+                        val hsv = hexToHsv(normalized)
+                        customPickerHue = hsv.first
+                        customPickerSaturation = hsv.second
+                        customPickerValue = hsv.third
+                        showColorPickerDialog = true
+                    },
+                )
+            }
+
+            item { Spacer(Modifier.height(8.dp)) }
+
             item {
                 Text(
                     "Bảo mật",
@@ -1311,6 +1414,104 @@ private fun SettingsScreen(
                     onClick = onOpenTrash,
                 )
             }
+        }
+
+        if (showColorPickerDialog) {
+            AlertDialog(
+                onDismissRequest = { showColorPickerDialog = false },
+                title = { Text("Tùy chỉnh màu") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        HsvColorPicker(
+                            hue = customPickerHue,
+                            saturation = customPickerSaturation,
+                            value = customPickerValue,
+                            onColorChanged = { hue, saturation, value ->
+                                customPickerHue = hue
+                                customPickerSaturation = saturation
+                                customPickerValue = value
+                                customColorInput = hsvToHex(hue, saturation, value)
+                            },
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(48.dp)
+                                    .height(48.dp)
+                                    .background(
+                                        parseHexColor(customColorInput),
+                                        shape = RoundedCornerShape(8.dp),
+                                    )
+                                    .border(
+                                        width = 1.dp,
+                                        color = MaterialTheme.colorScheme.outline,
+                                        shape = RoundedCornerShape(8.dp),
+                                    ),
+                            )
+
+                            OutlinedTextField(
+                                value = customColorInput,
+                                onValueChange = { value ->
+                                    val digits = value
+                                        .removePrefix("#")
+                                        .uppercase()
+                                        .filter { it in '0'..'9' || it in 'A'..'F' }
+                                        .take(6)
+                                    customColorInput = "#$digits"
+                                    if (isValidHexColor(customColorInput)) {
+                                        val hsv = hexToHsv(customColorInput)
+                                        customPickerHue = hsv.first
+                                        customPickerSaturation = hsv.second
+                                        customPickerValue = hsv.third
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                                label = { Text("Màu (#RRGGBB)") },
+                                placeholder = { Text(DEFAULT_PRIMARY_COLOR_HEX) },
+                                singleLine = true,
+                                isError = !isValidHexColor(customColorInput),
+                                supportingText = {
+                                    if (!isValidHexColor(customColorInput)) {
+                                        Text("Nhập đúng dạng #RRGGBB")
+                                    }
+                                },
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = isValidHexColor(customColorInput),
+                        onClick = {
+                            onPrimaryColorChange(customColorInput.trim().uppercase())
+                            showColorPickerDialog = false
+                        },
+                    ) {
+                        Text("Lưu")
+                    }
+                },
+                dismissButton = {
+                    Row {
+                        TextButton(onClick = {
+                            customColorInput = DEFAULT_PRIMARY_COLOR_HEX
+                            val hsv = hexToHsv(DEFAULT_PRIMARY_COLOR_HEX)
+                            customPickerHue = hsv.first
+                            customPickerSaturation = hsv.second
+                            customPickerValue = hsv.third
+                        }) {
+                            Text("Mặc định")
+                        }
+                        TextButton(onClick = { showColorPickerDialog = false }) {
+                            Text("Hủy")
+                        }
+                    }
+                },
+            )
         }
         if (showCreatePinDialog) {
             AlertDialog(
@@ -1918,7 +2119,7 @@ private fun TrashScreen(
                             Text(
                                 "Làm trống",
                                 style = MaterialTheme.typography.titleMedium,
-                                color = Color.Black,
+                                color = MaterialTheme.colorScheme.onSurface,
                             )
                         }
                     }
@@ -1982,7 +2183,7 @@ private fun TrashScreen(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        "Ghi chú đã xóa sẽ tự động xóa vĩnh viễn sau 30 ngày.",
+                        "Ghi chú sẽ tự động xóa vĩnh viễn sau 30 ngày.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
